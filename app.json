@@ -12,10 +12,10 @@
     },
     {
       "name": "network",
-      "desc": "Talk to the kid-glasses relay for pairing and for the WebSocket that carries messages and speech.",
+      "desc": "Connect only to the relay you host yourself on Cloudflare Workers (*.workers.dev), whose address you enter on the phone page, for pairing and for the WebSocket that carries messages and speech.",
       "whitelist": [
-        "https://kid-glasses-relay.your-subdomain.workers.dev",
-        "wss://kid-glasses-relay.your-subdomain.workers.dev"
+        "https://*.workers.dev",
+        "wss://*.workers.dev"
       ]
     }
   ],

@@ -23,7 +23,7 @@ import { PairingClient } from './lib/pairing-client'
 import { Conversation, oneLine } from './lib/conversation'
 import { BridgeStore, type AsyncStore } from './lib/store'
 import { ASR_LANG_LABEL, ASR_LANG_SHORT, nextAsrLang, parseAsrLang, type AsrLang } from './lib/asr-lang'
-import { RELAY_ORIGIN, RELAY_TIMING, RELAY_WS_URL, STORE_KEYS } from './lib/relay-config'
+import { RELAY_TIMING, STORE_KEYS, relayWsUrl } from './lib/relay-config'
 import {
   COMMON_HANZI,
   PUNCT_SAMPLES,
@@ -163,6 +163,8 @@ export interface Mirror {
 }
 
 export interface AppOptions {
+  /** Origin of the user's own relay; without it the lens asks for setup on the phone. */
+  relayOrigin?: string | null
   ws?: WsFactory
   fetch?: (url: string, init: RequestInit) => Promise<Response>
   store?: AsyncStore
@@ -234,6 +236,7 @@ export class App {
   private lastLiveTick = 0
   private readonly glyphs = glyphPages()
   private readonly caps: CapacityPage[] = capacityPages(FULL_GEOMETRY)
+  private readonly origin: string | null
   private hb: HeartbeatState
   private readonly bootInfo: BootInfo
   private readonly mic: MicState = {
@@ -283,6 +286,7 @@ export class App {
     }
     const store = opts.store ?? new BridgeStore(this.bridge as unknown as Partial<import('./lib/store').BridgeStorage>, storage)
     this.store = store
+    this.origin = opts.relayOrigin ?? null
     this.voiceTailMs = opts.voiceTailMs ?? VOICE_TAIL_MS
     this.micCloseWaitMs = opts.micCloseWaitMs ?? MIC_CLOSE_WAIT_MS
     this.liveWaitLimitMs = opts.liveWaitMs ?? LIVE_WAIT_MS
@@ -294,7 +298,7 @@ export class App {
     }
     const c = (globalThis as { crypto?: Crypto }).crypto
     this.relay = new RelayClient({
-      url: RELAY_WS_URL,
+      url: this.origin ? relayWsUrl(this.origin) : '',
       ws: opts.ws ?? ((url, protocols) => new WebSocket(url, protocols) as unknown as WsLike),
       store,
       timers,
@@ -338,7 +342,7 @@ export class App {
       },
     })
     this.pairing = new PairingClient({
-      origin: RELAY_ORIGIN,
+      origin: this.origin ?? '',
       fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
       store,
       now: () => Date.now(),
@@ -386,6 +390,11 @@ export class App {
     setInterval(() => this.onHeartbeat(), HEARTBEAT_MS)
     setInterval(() => this.onMicRefresh(), 250)
     this.asrLang = parseAsrLang(await this.store.get(STORE_KEYS.asrLang).catch(() => null))
+    if (!this.origin) {
+      this.note('no relay address yet')
+      this.render()
+      return
+    }
     await this.relay.init()
     this.relay.start()
   }
@@ -527,7 +536,7 @@ export class App {
 
   private kidStatus(): string {
     const st = this.relay.state
-    const parts = ['KK', STATE_TEXT[st]]
+    const parts = ['KK', this.origin ? STATE_TEXT[st] : '未设置']
     if (st === 'offline' && this.relayDetail) {
       const m = /retry in (\d+)s/.exec(this.relayDetail)
       if (m) parts[1] = `离线·${m[1]}秒后重连`
@@ -543,7 +552,12 @@ export class App {
     return parts.join(' · ')
   }
 
+  private setupBody(): string {
+    return ['还没有填写 relay 地址。', '', '请在手机上的 Even App 里打开', 'Grok Connector 页面，', '填好你自己的 relay 地址并保存。'].join('\n')
+  }
+
   private kidBody(): string {
+    if (!this.origin) return this.setupBody()
     if (this.relay.state === 'need-pair') return this.pairBody()
     const v = this.conv.view()
     if (!v.pages) return ['按住说话，松开就发给 KK。', 'KK 的回复会显示在这里。', '', '上下滑动翻页，双击回菜单。', `识别语言：${ASR_LANG_LABEL[this.asrLang]}（菜单里切换）`].join('\n')
@@ -577,6 +591,7 @@ export class App {
 
   private kidHint(): string {
     const now = Date.now()
+    if (!this.origin) return '在手机上设置  双击：菜单'
     if (this.voice.active) return '● 正在听… 松开或单击发送'
     if (this.flash && this.flash.until > now) return oneLine(`!! ${this.flash.text}`)
     if (this.relay.state === 'need-pair') return '单击：重新获取  双击：菜单'
@@ -949,6 +964,7 @@ export class App {
 
   private onKidGesture(g: Gesture): void {
     const v = this.voice
+    if (!this.origin) return
     if (this.relay.state === 'need-pair') {
       const ph = this.pairing.view.phase
       if (g === 'click' && (ph === 'expired' || ph === 'error')) void this.pairing.restart()

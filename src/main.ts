@@ -2,6 +2,9 @@ import { waitForEvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { App, type Mirror } from './app'
 import type { Layout } from './lib/display'
 import type { KV } from './lib/ringlog'
+import { loadRelayOrigin } from './lib/relay-config'
+import { bindRelayForm } from './lib/relay-form'
+import { BridgeStore } from './lib/store'
 
 function pickStorage(): KV | null {
   try {
@@ -30,7 +33,11 @@ const mirror: Mirror = {
 }
 
 const bridge = await waitForEvenAppBridge()
-const app = new App(bridge, mirror, pickStorage())
+const storage = pickStorage()
+const store = new BridgeStore(bridge, storage)
+const relayOrigin = await loadRelayOrigin(store)
+bindRelayForm(document, store, relayOrigin, () => window.location.reload())
+const app = new App(bridge, mirror, storage, { store, relayOrigin })
 ;(window as unknown as { kg: App }).kg = app
 await app.start()
 console.log('[kg] APP_READY')

@@ -127,14 +127,18 @@ From the repository root:
 npm install
 ```
 
-1. Update `app.json`:
-   - Set a globally unique reverse-domain `package_id` (lowercase letters/numbers only, no hyphens, e.g. `com.yourname.grokconnector`).
-   - Update `permissions` → `network` → `whitelist` to your relay domain (`https://kid-glasses-relay.<your-subdomain>.workers.dev` and `wss://kid-glasses-relay.<your-subdomain>.workers.dev`).
-2. Point the build at your relay origin via `VITE_RELAY_ORIGIN` (or `.env.local`, which is gitignored):
+The store build has no relay address in it. Each user types their own `https://<name>.<subdomain>.workers.dev` address on the plugin's phone page, and it is kept in the phone's Even bridge storage. `app.json` whitelists `https://*.workers.dev` and `wss://*.workers.dev` for this.
+
+To pack your own copy:
+
+1. Set a globally unique reverse-domain `package_id` in `app.json` (lowercase letters/numbers only, no hyphens, e.g. `com.yourname.grokconnector`).
+2. Run:
 
 ```bash
-VITE_RELAY_ORIGIN=https://kid-glasses-relay.<your-subdomain>.workers.dev npm run pack
+npm run pack
 ```
+
+If your relay is on a custom domain, add its `https://` and `wss://` origins to the `whitelist` in `app.json`, then build with `VITE_RELAY_ORIGIN=https://relay.example.com npm run pack`. That address becomes the default.
 
 This builds `dist/` and packs `grok-connector.ehpk` using `@evenrealities/evenhub-cli`.
 
@@ -146,7 +150,8 @@ This builds `dist/` and packs `grok-connector.ehpk` using `@evenrealities/evenhu
    - Add your Even account email under **Testing group** and accept the invitation email (`Status: Active`).
    - Click the build's `Private` tag → **Beta** → **Promote to Beta**.
    - In the Even Realities phone app: **Me → Beta tester → Install**.
-4. **First-run pairing:** Open **Grok Connector** on your glasses. A 6-digit pairing code appears on the lens; type `配对 <code>` in your Slack DM with the bot to pair.
+4. **Relay address:** Open **Grok Connector** in the Even Realities phone app, enter your relay address (`….workers.dev`) and save.
+5. **First-run pairing:** Open **Grok Connector** on your glasses. A 6-digit pairing code appears on the lens; type `配对 <code>` in your Slack DM with the bot to pair.
 
 For fast local iteration without packaging, use `npm run simulate` with `@evenrealities/evenhub-simulator`.
 
@@ -173,7 +178,7 @@ For local relay development, copy `relay/.dev.vars.example` to `relay/.dev.vars`
 
 ### Plugin Build-Time Config
 
-- `VITE_RELAY_ORIGIN`: Relay HTTPS origin compiled into `dist/` (defaults to `https://kid-glasses-relay.your-subdomain.workers.dev`).
+- `VITE_RELAY_ORIGIN` *(optional)*: default relay origin for a custom build. Leave it unset for the store build, where users enter their own address on the phone page.
 - `app.json`: Even Hub manifest (`package_id`, `name`, `version`, `min_sdk_version`, `permissions`, `supported_languages`).
 
 ## Development & Tests
