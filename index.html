@@ -24,11 +24,26 @@
         font: 13px/1.45 ui-monospace, Menlo, monospace;
       }
       #mirror { color: #7dff9a; }
+      h2 { font-size: 13px; margin: 0 0 8px; }
+      form { margin: 0 0 16px; }
+      label { display: block; margin: 0 0 6px; }
+      input, button { box-sizing: border-box; width: 100%; font-size: 16px; padding: 10px; border-radius: 6px; border: 1px solid #555; }
+      input { background: #111; color: #e5e5e5; }
+      button { margin-top: 8px; background: #e5e5e5; color: #232323; }
+      form p { margin: 8px 0 0; }
     </style>
   </head>
   <body>
     <main>
-      <h1>Grok Connector · lens mirror</h1>
+      <h1>Grok Connector</h1>
+      <form id="relay-form">
+        <label for="relay-origin">你自己的 relay 地址 Your relay address</label>
+        <input id="relay-origin" type="text" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="kid-glasses-relay.example.workers.dev" />
+        <button type="submit">保存 Save</button>
+        <p id="relay-status" role="status"></p>
+        <p>部署方法 How to deploy: GitHub foxkillerli/kid-glasses</p>
+      </form>
+      <h2>镜片画面 Lens mirror</h2>
       <pre id="mirror">waiting for Even App bridge…</pre>
       <pre id="extra"></pre>
     </main>

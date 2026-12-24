@@ -52,6 +52,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     })
     let lastLayout: Layout | null = null
     const app = new App(bridge, { render: l => void (lastLayout = l ?? lastLayout) }, null, {
+      relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
       store,
       fetch: fetchFn,
       ws: (url, protocols) => {
@@ -162,6 +163,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     store.map.set(STORE_KEYS.asrLang, 'en')
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
+      relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -226,6 +228,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     store.map.set(STORE_KEYS.token, 'kgd_saved')
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
+      relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -282,6 +285,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     store.map.set(STORE_KEYS.token, 'kgd_saved')
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
+      relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -338,6 +342,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     store.map.set(STORE_KEYS.token, 'kgd_secret_token_value')
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
+      relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {

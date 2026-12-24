@@ -29,20 +29,16 @@ describe('Even Hub manifest (app.json)', () => {
     expect(manifest.entrypoint).toBe('index.html')
   })
 
-  it('whitelists the relay and plugin worker origins under network permission', () => {
+  it('whitelists only self-hosted workers.dev relays under network permission', () => {
     const net = manifest.permissions.find(p => p.name === 'network')
     expect(net).toBeDefined()
     expect(net?.whitelist).toEqual(
-      expect.arrayContaining([
-        'https://kid-glasses-relay.your-subdomain.workers.dev',
-        'wss://kid-glasses-relay.your-subdomain.workers.dev',
-      ]),
+      ['https://*.workers.dev', 'wss://*.workers.dev'],
     )
     expect(manifest.supported_languages).toEqual(['en', 'zh'])
   })
 
-  it('references no URL in src or index.html outside the network whitelist', () => {
-    const whitelist = manifest.permissions.find(p => p.name === 'network')?.whitelist ?? []
+  it('hardcodes no URL in src or index.html, since every relay address comes from the user', () => {
     const files = [
       'index.html',
       ...readdirSync('src', { recursive: true, encoding: 'utf8' })
@@ -50,7 +46,7 @@ describe('Even Hub manifest (app.json)', () => {
         .map(f => join('src', f)),
     ]
     const urls = files.flatMap(f => readFileSync(f, 'utf8').match(/(?:https?|wss?):\/\/[^\s'"`)]+/g) ?? [])
-    expect(urls.length).toBeGreaterThan(0)
-    expect(urls.filter(u => !whitelist.includes(u))).toEqual([])
+    expect(files.length).toBeGreaterThan(5)
+    expect(urls).toEqual([])
   })
 })
