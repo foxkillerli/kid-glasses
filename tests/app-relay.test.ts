@@ -84,7 +84,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     expect(body()).toContain('按住说话，松开就发给 KK。')
     expect(body()).toContain('KK 的回复会显示在这里。')
     ui.screen = { kind: 'menu', cursor: 0 }
-    expect(body()).toContain('KK Glasses · 菜单')
+    expect(body()).toContain('菜单（测试页在下面）')
     expect(body()).toContain('> 1. KK')
     expect(body()).not.toContain('Kid')
     ui.screen = { kind: 'kid' }

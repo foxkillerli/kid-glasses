@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 describe('Even Hub manifest (app.json)', () => {
@@ -38,5 +39,18 @@ describe('Even Hub manifest (app.json)', () => {
       ]),
     )
     expect(manifest.supported_languages).toEqual(['en', 'zh'])
+  })
+
+  it('references no URL in src or index.html outside the network whitelist', () => {
+    const whitelist = manifest.permissions.find(p => p.name === 'network')?.whitelist ?? []
+    const files = [
+      'index.html',
+      ...readdirSync('src', { recursive: true, encoding: 'utf8' })
+        .filter(f => f.endsWith('.ts'))
+        .map(f => join('src', f)),
+    ]
+    const urls = files.flatMap(f => readFileSync(f, 'utf8').match(/(?:https?|wss?):\/\/[^\s'"`)]+/g) ?? [])
+    expect(urls.length).toBeGreaterThan(0)
+    expect(urls.filter(u => !whitelist.includes(u))).toEqual([])
   })
 })

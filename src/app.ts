@@ -14,7 +14,6 @@ import { classify, type Gesture } from './lib/events'
 import { RingLog, MemoryKV, type KV } from './lib/ringlog'
 import { PcmAccumulator, clipStats, formatDb, levelBar, toDbfs, bytesToSeconds, type ClipStats } from './lib/audio'
 import { newHeartbeat, tick, expectedTicks, lostTicks, formatDuration, hhmm, hhmmss, type HeartbeatState } from './lib/heartbeat'
-import { WsProbe } from './lib/ws-probe'
 import { paginateLines } from './lib/paginate'
 import { LENS_TEXT } from './lib/lens-text'
 import { checkFrameSource, closeGlassesMic, openGlassesMic } from './lib/mic-control'
@@ -37,17 +36,9 @@ import {
 } from './content/glyphs'
 import { capacityPages, type CapacityPage } from './content/capacity'
 
-export const APP_NAME = 'kid-glasses'
-export const PUBLIC_ECHO_URL = 'wss://echo.websocket.org'
-
-export function echoUrlFor(loc: { protocol: string; host: string; hostname: string }): string {
-  const local = loc.hostname === 'localhost' || loc.hostname === '127.0.0.1'
-  if (loc.protocol === 'https:' && !local) return `wss://${loc.host}/echo`
-  return PUBLIC_ECHO_URL
-}
+export const APP_NAME = 'Grok Connector'
 const HEARTBEAT_MS = 1000
 const NO_AUDIO_MS = 3000
-const WS_PING_MS = 5000
 const BODY_MAX_LINES = LENS_TEXT.bodyLines
 const PAGE_MAX_BYTES = LENS_TEXT.pageMaxBytes
 
@@ -245,7 +236,6 @@ export class App {
   private readonly caps: CapacityPage[] = capacityPages(FULL_GEOMETRY)
   private hb: HeartbeatState
   private readonly bootInfo: BootInfo
-  private readonly ws: WsProbe
   private readonly mic: MicState = {
     recording: false,
     mode: 'tap',
@@ -365,13 +355,6 @@ export class App {
         await this.relay.setToken(token)
       },
     })
-    this.ws = new WsProbe({
-      url: echoUrlFor(window.location),
-      pingEveryMs: WS_PING_MS,
-      reconnectMs: 3000,
-      now: () => Date.now(),
-      log: m => this.note(m),
-    })
   }
 
   private registerBoot(): BootInfo {
@@ -402,7 +385,6 @@ export class App {
     this.render()
     setInterval(() => this.onHeartbeat(), HEARTBEAT_MS)
     setInterval(() => this.onMicRefresh(), 250)
-    this.ws.start()
     this.asrLang = parseAsrLang(await this.store.get(STORE_KEYS.asrLang).catch(() => null))
     await this.relay.init()
     this.relay.start()
@@ -662,7 +644,7 @@ export class App {
       case 'mic':
         return this.mic.recording ? 'release / tap: stop' : 'hold: rec  tap: toggle  2tap: menu'
       case 'bg':
-        return 'tap: WS reconnect  hold: clear log  2tap: menu'
+        return 'hold: clear log  2tap: menu'
     }
   }
 
@@ -673,7 +655,7 @@ export class App {
         return this.kidBody()
       case 'menu':
         return [
-          'KK Glasses · 菜单（M0 测试页在下面）',
+          '菜单（测试页在下面）',
           ...MENU.map((m, i) => `${i === s.cursor ? '>' : ' '} ${i + 1}. ${m.action === 'lang' ? `语言：${ASR_LANG_LABEL[this.asrLang]}（单击切换）` : m.label}`),
           `boot #${this.bootInfo.boot}  last: ${this.lastGesture}`,
         ].join('\n')
@@ -738,11 +720,10 @@ export class App {
 
   private bgBody(logLines: number): string {
     const now = Date.now()
-    const st = this.ws.stats
     const exp = expectedTicks(this.hb, now, HEARTBEAT_MS)
     const lines = [
       `ticks ${this.hb.ticks}/${exp} lost ${lostTicks(this.hb, now, HEARTBEAT_MS)} maxgap ${(this.hb.maxGapMs / 1000).toFixed(1)}s`,
-      `WS ${st.state} pong ${st.pongs}/${st.pingsSent} rtt ${st.lastRttMs}ms re${Math.max(0, st.opens - 1)}`,
+      `relay ${this.relay.state}${this.relayDetail ? ` ${this.relayDetail}` : ''}`.slice(0, 44),
       `boot #${this.bootInfo.boot} up ${formatDuration(now - this.hb.startedAt)} log ${this.log.size}`,
     ]
     for (const e of this.log.last(logLines)) lines.push(`${hhmmss(e.t)} ${e.m}`.slice(0, 44))
@@ -942,8 +923,7 @@ export class App {
         this.onMicGesture(g)
         break
       case 'bg':
-        if (g === 'click') this.ws.reconnectNow()
-        else if (g === 'longStart') {
+        if (g === 'longStart') {
           this.log.clear()
           this.hb = newHeartbeat(Date.now())
           this.note('log cleared, heartbeat reset')

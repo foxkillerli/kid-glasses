@@ -19,10 +19,8 @@ case "${1:-}" in
   shot)
     name="$2"
     mkdir -p "$OUT_DIR"
-    raw="$(mktemp --suffix=.png)"
-    api "$BASE/api/screenshot/glasses" -o "$raw"
-    magick "$raw" -background black -alpha remove -alpha off "$OUT_DIR/$name.png"
-    rm -f "$raw"
+    # Keep the alpha channel: Even Hub review rejects screenshots flattened onto black.
+    api "$BASE/api/screenshot/glasses" -o "$OUT_DIR/$name.png"
     echo "$OUT_DIR/$name.png"
     ;;
   console)
