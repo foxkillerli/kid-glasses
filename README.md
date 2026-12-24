@@ -12,9 +12,9 @@ An open-source **Even Realities G2** smart-glasses plugin for Even Hub. Hold the
 |---|---|
 | ![Ready screen](docs/screenshots/grok-connector-01-ready.png) | ![Listening screen](docs/screenshots/grok-connector-02-listening.png) |
 
-| Paged Reply | Menu |
+| Paged Reply | Pairing |
 |---|---|
-| ![Reply screen](docs/screenshots/grok-connector-03-reply.png) | ![Menu screen](docs/screenshots/grok-connector-04-menu.png) |
+| ![Reply screen](docs/screenshots/grok-connector-03-reply.png) | ![Pairing screen](docs/screenshots/grok-connector-04-pairing.png) |
 
 ## Architecture
 
@@ -227,7 +227,7 @@ npm run simulate
 │   ├── M0-REPORT.md         # G2 display, glyph & audio capability probe findings
 │   └── screenshots/         # Store & probe screenshots
 ├── scripts/                 # Simulator & Cloudflare asset upload helpers
-└── worker/                  # Optional static-asset + /echo Worker for QR dev mode
+└── worker/                  # Optional static-asset Worker for QR dev mode
 ```
 
 ## Contributing

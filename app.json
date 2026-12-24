@@ -2,7 +2,7 @@
   "package_id": "com.foxkiller.kidglasses",
   "edition": "202601",
   "name": "Grok Connector",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
@@ -12,10 +12,8 @@
     },
     {
       "name": "network",
-      "desc": "Talk to the kid-glasses relay (pairing, WebSocket for messages and speech) and the plugin's own Cloudflare Worker.",
+      "desc": "Talk to the kid-glasses relay for pairing and for the WebSocket that carries messages and speech.",
       "whitelist": [
-        "https://kid-glasses-m0.your-subdomain.workers.dev",
-        "wss://kid-glasses-m0.your-subdomain.workers.dev",
         "https://kid-glasses-relay.your-subdomain.workers.dev",
         "wss://kid-glasses-relay.your-subdomain.workers.dev"
       ]
