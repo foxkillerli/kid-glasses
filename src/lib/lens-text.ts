@@ -25,7 +25,7 @@ const WIDE_RANGES: Array<[number, number]> = [
 ]
 
 export function isWide(ch: string): boolean {
-  const cp = ch.codePointAt(0) ?? 0
+  const cp = ch.codePointAt(0) as number
   for (const [lo, hi] of WIDE_RANGES) if (cp >= lo && cp <= hi) return true
   return false
 }
@@ -60,7 +60,7 @@ function wrapParagraph(para: string, cfg: LensTextConfig): string[] {
         line = line.slice(0, lastSpace)
         flush()
         line = carry
-        width = carry.reduce((a, c) => a + (isWide(c) ? u.wide : u.narrow), 0)
+        width = carry.length * u.narrow
       } else {
         flush()
       }

@@ -47,8 +47,8 @@ type Screen =
   | { kind: 'kid' }
   | { kind: 'menu'; cursor: number }
 
-const MENU: Array<{ label: string; open?: () => Screen; action?: 'lang' | 'session' }> = [
-  { label: 'KK', open: () => ({ kind: 'kid' }) },
+const MENU: Array<{ label: string; action: 'kid' | 'lang' | 'session' }> = [
+  { label: 'KK', action: 'kid' },
   { label: '语言', action: 'lang' },
   { label: '新对话（Slack 新话题）', action: 'session' },
 ]
@@ -113,7 +113,6 @@ interface VoiceState {
   startedAt: number
   frames: number
   dropped: number
-  partial: string
   lastLongEndAt: number
   tailing: boolean
 }
@@ -129,7 +128,7 @@ export class App {
   private liveCid: string | null = null
   private relayDetail = ''
   private flash: { text: string; until: number } | null = null
-  private readonly voice: VoiceState = { active: false, mode: 'tap', cid: null, startedAt: 0, frames: 0, dropped: 0, partial: '', lastLongEndAt: 0, tailing: false }
+  private readonly voice: VoiceState = { active: false, mode: 'tap', cid: null, startedAt: 0, frames: 0, dropped: 0, lastLongEndAt: 0, tailing: false }
   private asrLang: AsrLang = 'auto'
   private readonly store: AsyncStore
   private readonly voiceTailMs: number
@@ -209,12 +208,8 @@ export class App {
         },
         asr: (kind, text, cid) => {
           if (cid !== this.liveCid) return
-          this.voice.partial = text
-          if (kind === 'final' && !text) this.voice.partial = ''
-          if (this.liveCid) {
-            if (kind === 'final' && !text) this.clearLive()
-            else this.conv.setLive(text)
-          }
+          if (kind === 'final' && !text) this.clearLive()
+          else this.conv.setLive(text)
           this.render()
         },
         webhook: (result, status) => {
@@ -357,9 +352,9 @@ export class App {
           yPosition: b.y,
           width: b.w,
           height: b.h,
-          borderWidth: b.border ?? 0,
+          borderWidth: 0,
           borderColor: 5,
-          paddingLength: b.padding ?? 0,
+          paddingLength: b.padding,
           containerID: b.id,
           containerName: b.name,
           content: b.content,
@@ -386,27 +381,15 @@ export class App {
     return ok
   }
 
-  private pageName(): string {
-    switch (this.screen.kind) {
-      case 'kid':
-        return 'KK'
-      case 'menu':
-        return 'Menu'
-    }
-  }
-
   private statusLine(): string {
     if (this.screen.kind === 'kid') return this.kidStatus()
-    return `${APP_NAME} · ${this.pageName()} · ${hhmm(Date.now())}`
+    return `${APP_NAME} · Menu · ${hhmm(Date.now())}`
   }
 
   private kidStatus(): string {
     const st = this.relay.state
     const parts = ['KK', this.origin ? STATE_TEXT[st] : '未设置']
-    if (st === 'offline' && this.relayDetail) {
-      const m = /retry in (\d+)s/.exec(this.relayDetail)
-      if (m) parts[1] = `离线·${m[1]}秒后重连`
-    }
+    if (st === 'offline') parts[1] = this.relayDetail.replace(/^.*retry in (\d+)s$/, '离线·$1秒后重连')
     const pending = this.relay.pending
     if (pending.length) {
       const retrying = st === 'online' && pending.some(e => e.tries > 0)
@@ -448,8 +431,6 @@ export class App {
         return ['配对码已过期。', '', '单击重新获取配对码。'].join('\n')
       case 'error':
         return ['拿不到配对码：', p.detail, '', '单击重试。'].join('\n')
-      case 'paired':
-        return '配对成功，正在连接…'
       default:
         return '正在获取配对码…'
     }
@@ -644,7 +625,7 @@ export class App {
         return
       }
       if (s.kind === 'kid' && this.voice.active) void this.stopVoice('leave', false)
-      this.screen = { kind: 'menu', cursor: Math.max(0, MENU.findIndex(m => m.open?.().kind === s.kind)) }
+      this.screen = { kind: 'menu', cursor: 0 }
       this.render()
       return
     }
@@ -659,7 +640,7 @@ export class App {
           const item = MENU[s.cursor]
           if (item.action === 'lang') this.cycleAsrLang()
           else if (item.action === 'session') this.startNewSession()
-          else if (item.open) this.screen = item.open()
+          else this.screen = { kind: 'kid' }
         }
         break
     }
@@ -685,7 +666,7 @@ export class App {
     } else if (g === 'longEnd') {
       v.lastLongEndAt = Date.now()
       if (v.active && v.mode === 'long') void this.stopVoice('release', true)
-    } else if (g === 'click') {
+    } else {
       if (Date.now() - v.lastLongEndAt < 700) return
       if (v.active) void this.stopVoice('tap', true)
       else void this.startVoice('tap')
@@ -724,7 +705,7 @@ export class App {
       this.showFlash('连不上 relay，不能说话')
       return
     }
-    Object.assign(v, { active: true, mode, cid, startedAt: Date.now(), frames: 0, dropped: 0, partial: '' })
+    Object.assign(v, { active: true, mode, cid, startedAt: Date.now(), frames: 0, dropped: 0 })
     this.flash = null
     this.conv.skipReveal()
     this.conv.setLive(null)
@@ -745,7 +726,6 @@ export class App {
 
   private async stopVoice(reason: string, userEnded: boolean): Promise<void> {
     const v = this.voice
-    if (!v.active) return
     v.active = false
     const cid = v.cid
     if (userEnded) v.tailing = true

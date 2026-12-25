@@ -66,7 +66,7 @@ export class KidDmClient {
 
   private async once(url: string, init: RequestInit): Promise<SlackReply> {
     const ctrl = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let timer!: ReturnType<typeof setTimeout>
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         ctrl.abort()
@@ -82,7 +82,7 @@ export class KidDmClient {
     try {
       return await Promise.race([work, deadline])
     } finally {
-      if (timer !== undefined) clearTimeout(timer)
+      clearTimeout(timer)
     }
   }
 
@@ -90,8 +90,8 @@ export class KidDmClient {
     try {
       const r = await this.once(url, init)
       if (r.status < 500) return r
-    } catch (err) {
-      if (err instanceof SlackApiError) throw err
+    } catch {
+      return this.once(url, init)
     }
     return this.once(url, init)
   }

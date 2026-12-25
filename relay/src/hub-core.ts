@@ -282,7 +282,6 @@ export class HubCore {
 
   private async keepPendingVoice(cid: string, raw: string, target: Session): Promise<void> {
     const text = clip(cleanText(raw), MAX_OUTGOING_CHARS)
-    if (!text) return
     const prior = (await this.pendingVoice()).find(p => p.cid === cid)
     const entry: PendingVoice = prior ? { ...prior, text } : { cid, text, at: this.deps.now(), session: target.id, threadTs: target.threadTs }
     const list = [...(await this.pendingVoice()).filter(p => p.cid !== cid), entry].slice(-VOICE_PENDING_CAP)
@@ -305,7 +304,7 @@ export class HubCore {
     for (let i = 0; i < RECONCILE_HISTORY_PAGES; i++) {
       const page = await this.history.page(before, PAGE_MAX)
       for (const item of page.items) if (item.from === 'glasses' && item.slackTs && item.cid !== cid) out.push(item.slackTs)
-      if (!page.more || !page.items.length) break
+      if (!page.more) break
       before = page.items[0].seq
     }
     return out
@@ -415,7 +414,7 @@ export class HubCore {
     )
     this.log(`say posted seq=${item.seq} len=${item.text.length}${cid ? ' cid' : ''}${reconciled ? ' reconciled' : ''}`)
     this.broadcast({ t: 'posted', seq: item.seq, text: item.text, ...(cid ? { cid } : {}), ...(reconciled ? { dup: true } : {}) })
-    const webhook = this.notifyKid({ ...next, id: session.id, threadTs }, posted, item)
+    const webhook = this.notifyKid(session.id, threadTs, posted, item)
     if (this.deps.fastLane.enabled) {
       const answer = await this.deps.fastLane.answer(item.text)
       if (answer) {
@@ -426,7 +425,7 @@ export class HubCore {
     return { item, webhook }
   }
 
-  private async notifyKid(session: Session, posted: PostResult, item: HistoryItem): Promise<void> {
+  private async notifyKid(sessionId: string, threadTs: string, posted: PostResult, item: HistoryItem): Promise<void> {
     const hook = this.deps.kidWebhook
     if (!hook) {
       this.broadcast({ t: 'kid-webhook', seq: item.seq, result: 'skipped', status: null })
@@ -437,9 +436,9 @@ export class HubCore {
       result = await hook.notify({
         v: 1,
         source: 'kid-glasses',
-        session: session.id,
+        session: sessionId,
         channel: posted.channel,
-        thread_ts: session.threadTs ?? posted.ts,
+        thread_ts: threadTs,
         message_ts: posted.ts,
         text: clip(item.text, MAX_OUTGOING_CHARS),
         at: this.deps.now(),
@@ -579,7 +578,7 @@ export class HubCore {
       this.send(ws, { t: 'error', code: 'asr-busy', message: 'another device is talking', ...(cid ? { cid } : {}) })
       return
     }
-    let resolve: (text: string | null) => void = () => {}
+    let resolve!: (text: string | null) => void
     const result = new Promise<string | null>(r => (resolve = r))
     const withCid = cid ? { cid } : {}
     const entry = { cid, owner: ws } as VoiceTurn

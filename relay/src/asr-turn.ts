@@ -129,7 +129,7 @@ export class AsrTurn {
     this.frames++
     this.lastAudioAt = this.deps.now()
     this.trim()
-    if (this.ws) this.sendAudio(bytes)
+    if (this.ws) this.sendAudio(this.ws, bytes)
   }
 
   stop(reason: string): void {
@@ -138,7 +138,7 @@ export class AsrTurn {
     this.stopAt = this.deps.now()
     this.deps.log(`asr stop (${reason})`)
     this.arm('final', this.L.finalWaitMs, () => this.complete('timeout'))
-    if (this.ws) this.sendFinalize()
+    if (this.ws) this.sendFinalize(this.ws)
   }
 
   cancel(reason: string): void {
@@ -152,13 +152,12 @@ export class AsrTurn {
     const gen = ++this.gen
     let settled = false
     const abort = new AbortController()
-    let release: () => void = () => {}
+    let release!: () => void
     const released = new Promise<void>(r => (release = r))
-    const slot = { abort, settle: () => release() }
-    this.inflight = slot
+    this.inflight = { abort, settle: () => release() }
     const settle = () => {
       settled = true
-      if (this.inflight === slot) this.inflight = null
+      this.inflight = null
       release()
     }
     let attempt: Promise<AsrSocket>
@@ -168,7 +167,6 @@ export class AsrTurn {
       attempt = Promise.reject(err)
     }
     this.arm('connect', this.L.connectTimeoutMs, () => {
-      if (settled || gen !== this.gen || this.done) return
       settle()
       abort.abort()
       this.deps.log('asr connect timeout')
@@ -230,16 +228,14 @@ export class AsrTurn {
     }
     for (const c of this.unfinalized()) {
       if (this.ws !== sock) return
-      this.sendAudio(c)
+      this.sendAudio(sock, c)
     }
-    if (this.stopRequested && this.ws === sock) this.sendFinalize()
+    if (this.stopRequested && this.ws === sock) this.sendFinalize(sock)
   }
 
   private unfinalized(): Uint8Array[] {
     const out: Uint8Array[] = []
     for (const c of this.buffer) {
-      const end = c.at + c.data.length
-      if (end <= this.finalizedBytes) continue
       out.push(c.at < this.finalizedBytes ? c.data.subarray(this.finalizedBytes - c.at) : c.data)
     }
     return out
@@ -284,7 +280,6 @@ export class AsrTurn {
   private onClose(code: number | null, kind: 'close' | 'error'): void {
     if (code !== null) this.closeCode = code
     this.ws = null
-    this.clear('finalize')
     const allFinal = this.finalizedBytes >= this.bytesIn
     if (this.stopRequested && ((this.closeSent && (code === 1000 || this.metadataSeen)) || (this.finalizeSent && code === 1000 && allFinal))) {
       this.complete('close')
@@ -294,8 +289,8 @@ export class AsrTurn {
   }
 
   private lost(reason: string, code: number | null): void {
-    if (this.done) return
     this.gen++
+    this.clear('finalize')
     const old = this.ws
     this.ws = null
     if (old) this.safeClose(old)
@@ -313,13 +308,11 @@ export class AsrTurn {
     this.reconnects++
     this.deps.log(`asr retry n=${this.reconnects} reason=${reason} close=${code ?? 'none'}`)
     this.arm('retry', this.L.retryDelayMs, () => {
-      if (!this.done) void this.open()
+      void this.open()
     })
   }
 
-  private sendAudio(bytes: Uint8Array): void {
-    const ws = this.ws
-    if (!ws) return
+  private sendAudio(ws: AsrSocket, bytes: Uint8Array): void {
     try {
       ws.send(bytes)
       this.lastSentAt = this.deps.now()
@@ -329,9 +322,7 @@ export class AsrTurn {
     }
   }
 
-  private sendText(s: string): boolean {
-    const ws = this.ws
-    if (!ws) return false
+  private sendText(ws: AsrSocket, s: string): boolean {
     try {
       ws.send(s)
       this.lastSentAt = this.deps.now()
@@ -343,39 +334,32 @@ export class AsrTurn {
     }
   }
 
-  private sendFinalize(): void {
-    if (!this.ws || this.finalizeSent) return
+  private sendFinalize(ws: AsrSocket): void {
     this.finalizeSent = true
-    if (!this.sendText(FINALIZE)) return
-    this.arm('finalize', this.L.finalizeWaitMs, () => this.sendCloseStream())
-  }
-
-  private sendCloseStream(): void {
-    if (!this.ws || this.closeSent) return
-    this.closeSent = true
-    this.sendText(CLOSE_STREAM)
+    if (!this.sendText(ws, FINALIZE)) return
+    this.arm('finalize', this.L.finalizeWaitMs, () => {
+      this.closeSent = true
+      this.sendText(ws, CLOSE_STREAM)
+    })
   }
 
   private tick(): void {
-    if (this.done) return
     const now = this.deps.now()
     if (!this.stopRequested && now - this.lastAudioAt >= this.L.noAudioMs) {
       this.fail('asr-no-audio', 'no audio from the glasses')
       return
     }
-    if (this.ws && now - this.lastSentAt >= this.L.keepAliveMs) this.sendText(KEEP_ALIVE)
+    if (this.ws && now - this.lastSentAt >= this.L.keepAliveMs) this.sendText(this.ws, KEEP_ALIVE)
     if (!this.done) this.arm('tick', this.L.tickMs, () => this.tick())
   }
 
   private complete(reason: 'finalize' | 'close' | 'timeout'): void {
-    if (this.done) return
     const text = reason === 'timeout' ? this.assembler.partial() : this.assembler.finalText()
     this.finish(reason, text.length)
     this.deps.onDone({ ok: true, text, reason })
   }
 
   private fail(code: AsrErrorCode, message: string): void {
-    if (this.done) return
     this.finish(code, 0)
     this.deps.onDone({ ok: false, code, message })
   }

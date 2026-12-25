@@ -1,6 +1,6 @@
 import type { AsyncStore } from './store'
 
-const envOrigin = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_RELAY_ORIGIN?.trim()
+const envOrigin = (import.meta.env.VITE_RELAY_ORIGIN as string | undefined)?.trim()
 
 /** Only set in custom builds. The store build has no relay of its own: each user enters theirs on the phone page. */
 export const BUILD_RELAY_ORIGIN: string | null = envOrigin ? envOrigin.replace(/\/+$/, '') : null

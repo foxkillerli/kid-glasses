@@ -9,8 +9,7 @@ export interface TextBox {
   h: number
   content: string
   capture?: boolean
-  padding?: number
-  border?: number
+  padding: number
 }
 
 export interface Layout {

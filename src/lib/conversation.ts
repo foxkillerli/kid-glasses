@@ -44,8 +44,7 @@ export class Conversation {
   private readonly speed: ReadingSpeed
   private readonly now: () => number
 
-  constructor(opts: ConversationOptions | number = {}) {
-    const o = typeof opts === 'number' ? { bodyLines: opts } : opts
+  constructor(o: ConversationOptions = {}) {
     this.bodyLines = o.bodyLines ?? LENS_TEXT.bodyLines
     this.progressive = o.progressiveReveal ?? PROGRESSIVE_KID_REVEAL
     this.speed = o.speed ?? READING_SPEED
@@ -97,10 +96,6 @@ export class Conversation {
 
   private finishReveal(): void {
     this.reveal = null
-  }
-
-  get size(): number {
-    return this.items.size + this.pendingEntries.length
   }
 
   upsert(list: RelayItem[], kind: 'live' | 'replay' | 'history'): RelayItem | null {
@@ -174,7 +169,7 @@ export class Conversation {
       for (let k = 0; k < p.length; k++) pageOfLine[cursor + k] = pi
       cursor += p.length
     })
-    for (const [k, l] of startLine) starts.set(k, pageOfLine[l] ?? Math.max(0, pages.length - 1))
+    for (const [k, l] of startLine) starts.set(k, pageOfLine[l])
     return { pages, starts }
   }
 
@@ -184,7 +179,7 @@ export class Conversation {
 
   private jumpTo(key: string): void {
     const { pages, starts } = this.layout()
-    this.pageIndex = starts.get(key) ?? Math.max(0, pages.length - 1)
+    this.pageIndex = starts.get(key) as number
     this.follow = this.pageIndex >= pages.length - 1
   }
 

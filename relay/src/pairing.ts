@@ -218,8 +218,4 @@ export class Pairing {
       return { ok: true, revoked: revoked.map(d => d.id) }
     })
   }
-
-  async deviceCount(): Promise<number> {
-    return ((await this.deps.storage.get<PairedDevice[]>(DEVICES_KEY)) ?? []).length
-  }
 }

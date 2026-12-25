@@ -100,7 +100,6 @@ export class RelayClient {
   private stateValue: RelayState = 'starting'
   private wantHistory = true
   private readonly t: typeof RELAY_TIMING
-  private stopped = false
 
   constructor(private readonly deps: RelayClientDeps) {
     this.t = { ...RELAY_TIMING, ...deps.timing }
@@ -116,10 +115,6 @@ export class RelayClient {
 
   get seq(): number {
     return this.lastSeq
-  }
-
-  get hasToken(): boolean {
-    return !!this.token
   }
 
   private log(m: string) {
@@ -145,24 +140,11 @@ export class RelayClient {
   }
 
   start(): void {
-    this.stopped = false
     if (!this.token) {
       this.setState('need-pair')
       return
     }
     this.connect()
-  }
-
-  stop(): void {
-    this.stopped = true
-    this.clearTimers()
-    const ws = this.ws
-    this.ws = null
-    try {
-      ws?.close(1000, 'stop')
-    } catch {
-      return
-    }
   }
 
   async setToken(token: string): Promise<void> {
@@ -178,7 +160,7 @@ export class RelayClient {
   }
 
   nudge(reason: string): void {
-    if (this.stopped || !this.token) return
+    if (!this.token) return
     if (this.ws && (this.ws.readyState === OPEN || this.ws.readyState === CONNECTING)) {
       if (this.stateValue === 'online') this.probe(reason)
       return
@@ -196,22 +178,22 @@ export class RelayClient {
       this.probeTimer = null
       if (this.lastFrameAt > sentAt) return
       this.log(`relay probe (${reason}) got no answer; reconnecting`)
-      this.dropSocket(4000, 'probe')
+      this.detach(4000, 'probe')
+      this.attempt = 0
+      this.connect()
     }, this.t.probeMs)
   }
 
-  private dropSocket(code: number, reason: string): void {
+  private detach(code: number, reason: string): void {
     const ws = this.ws
     this.ws = null
-    if (ws) ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
+    if (!ws) return
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
     try {
-      ws?.close(code, reason)
+      ws.close(code, reason)
     } catch {
       this.log('relay close failed')
     }
-    this.attempt = 0
-    this.clearTimers()
-    this.connect()
   }
 
   private clearTimers() {
@@ -232,18 +214,8 @@ export class RelayClient {
   }
 
   private connect(): void {
-    if (this.stopped || !this.token) return
     this.clearTimers()
-    if (this.ws) {
-      const old = this.ws
-      this.ws = null
-      old.onopen = old.onmessage = old.onclose = old.onerror = null
-      try {
-        old.close(1000, 'replaced')
-      } catch {
-        this.log('relay old socket close failed')
-      }
-    }
+    this.detach(1000, 'replaced')
     this.setState('connecting')
     let ws: WsLike
     try {
@@ -254,31 +226,19 @@ export class RelayClient {
     }
     this.ws = ws
     this.connectTimer = this.deps.timers.setTimeout(() => {
-      this.connectTimer = null
-      if (this.ws === ws && this.stateValue !== 'online') {
-        this.log('relay connect timed out')
-        this.ws = null
-        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
-        try {
-          ws.close(4000, 'connect timeout')
-        } catch {
-          this.log('relay close failed')
-        }
-        void this.onClosed(4000)
-      }
+      this.log('relay connect timed out')
+      this.detach(4000, 'connect timeout')
+      void this.onClosed(4000)
     }, this.t.connectTimeoutMs)
     ws.onopen = () => {
-      if (this.ws !== ws) return
       this.lastFrameAt = this.deps.now()
       this.sendJson({ t: 'auth', token: this.token })
     }
     ws.onmessage = ev => {
-      if (this.ws !== ws) return
       this.lastFrameAt = this.deps.now()
       if (typeof ev.data === 'string') this.onFrame(ev.data)
     }
     ws.onclose = ev => {
-      if (this.ws !== ws) return
       this.ws = null
       void this.onClosed(ev.code)
     }
@@ -287,17 +247,8 @@ export class RelayClient {
     }
   }
 
-  private dropSocketNow(code: number): void {
-    const ws = this.ws
-    this.ws = null
-    if (ws) {
-      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
-      try {
-        ws.close(1000, 'bye')
-      } catch {
-        this.log('relay close failed')
-      }
-    }
+  private endedByServer(code: number): void {
+    this.detach(1000, 'bye')
     this.log(`relay server ended the socket (${code === CLOSE_UNAUTHORIZED ? 'unauthorized' : 'auth timeout'})`)
     void this.onClosed(code)
   }
@@ -314,7 +265,6 @@ export class RelayClient {
   }
 
   private scheduleReconnect(why: string): void {
-    if (this.stopped) return
     const delay = backoffDelay(this.attempt, this.deps.random(), this.t.backoffBaseMs, this.t.backoffMaxMs)
     this.attempt++
     this.setState('offline', `${why}; retry in ${Math.ceil(delay / 1000)}s`)
@@ -386,7 +336,7 @@ export class RelayClient {
       }
       case 'error': {
         if ((m.code === 'unauthorized' || m.code === 'auth-timeout') && this.stateValue !== 'online') {
-          this.dropSocketNow(m.code === 'unauthorized' ? CLOSE_UNAUTHORIZED : 4000)
+          this.endedByServer(m.code === 'unauthorized' ? CLOSE_UNAUTHORIZED : 4000)
           return
         }
         const cid = typeof m.cid === 'string' ? m.cid : undefined
@@ -432,13 +382,7 @@ export class RelayClient {
     this.pingTimer = this.deps.timers.setInterval(() => {
       if (this.deps.now() - this.lastFrameAt > this.t.idleMs) {
         this.log('relay idle; reconnecting')
-        const ws = this.ws
-        this.ws = null
-        try {
-          ws?.close(4000, 'idle')
-        } catch {
-          this.log('relay idle close failed')
-        }
+        this.detach(4000, 'idle')
         void this.onClosed(4000)
         return
       }
@@ -499,7 +443,7 @@ export class RelayClient {
       this.deps.timers.setTimeout(() => {
         this.retryTimers.delete(cid)
         const still = this.outbox.find(x => x.cid === cid)
-        if (still && this.stateValue === 'online') this.sendJson({ t: 'say', text: still.text, cid })
+        if (still) this.sendJson({ t: 'say', text: still.text, cid })
       }, delay),
     )
   }
