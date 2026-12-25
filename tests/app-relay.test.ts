@@ -80,6 +80,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     ws.open()
     expect(ws.json()[0]).toEqual({ t: 'auth', token: 'kgd_minted' })
     ws.frame({ t: 'auth.ok' })
+    ws.frame({ t: 'replay.done', upTo: 0 })
     const ui = app as unknown as { kidStatus(): string; screen: { kind: string; cursor?: number } }
     expect(ui.kidStatus()).toMatch(/^KK · 在线/)
     expect(body()).toContain('按住说话，松开就发给 KK。')
@@ -179,6 +180,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const ws = sockets[0]
     ws.open()
     ws.frame({ t: 'auth.ok' })
+    ws.frame({ t: 'replay.done', upTo: 0 })
     await settle()
     expect(a.statusLine()).toContain('EN')
     expect(a.bodyText()).toContain('识别语言：English')
@@ -245,6 +247,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const ws = sockets[0]
     ws.open()
     ws.frame({ t: 'auth.ok' })
+    ws.frame({ t: 'replay.done', upTo: 0 })
     a.onEvent({ sysEvent: { eventType: 9 } })
     await settle()
     const start = ws.json().find(m => m.t === 'audio.start')
@@ -302,6 +305,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const ws = sockets[0]
     ws.open()
     ws.frame({ t: 'auth.ok' })
+    ws.frame({ t: 'replay.done', upTo: 0 })
     a.onEvent({ sysEvent: { eventType: 9 } })
     await settle()
     const start = ws.json().find(m => m.t === 'audio.start')
@@ -358,6 +362,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const ws = sockets[0]
     ws.open()
     ws.frame({ t: 'auth.ok' })
+    ws.frame({ t: 'replay.done', upTo: 0 })
     a.onEvent({ sysEvent: { eventType: 3 } })
     a.onEvent({ textEvent: { eventType: 2 } })
     a.onEvent({ textEvent: { eventType: 2 } })
@@ -411,6 +416,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     await settle()
     ws.open()
     ws.frame({ t: 'auth.ok' })
+    ws.frame({ t: 'replay.done', upTo: 0 })
     tap()
     await settle()
     expect(ws.types()).toContain('audio.start')

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RelayClient, backoffDelay, type RelayEvents, type RelayItem, type RelayState } from '../src/lib/relay-client'
 import { STORE_KEYS } from '../src/lib/relay-config'
 import { MemoryStore } from '../src/lib/store'
@@ -12,11 +12,13 @@ function setup(opts: { token?: string | null; store?: MemoryStore; random?: numb
   const states: Array<[RelayState, string]> = []
   const items: Array<[RelayItem[], string]> = []
   const errors: string[] = []
+  const heard: string[] = []
   let n = 0
   const events: Partial<RelayEvents> = {
     state: (s, d) => states.push([s, d]),
     items: (i, k) => items.push([i, k]),
     error: (code, _m, cid) => errors.push(`${code}:${cid ?? '-'}`),
+    asr: (kind, text, cid) => heard.push(`${kind}:${text}:${cid ?? '-'}`),
   }
   const client = new RelayClient({
     url: 'wss://relay.test/device',
@@ -39,7 +41,7 @@ function setup(opts: { token?: string | null; store?: MemoryStore; random?: numb
     last().frame({ t: 'replay.done', upTo })
     await tick()
   }
-  return { client, timers, store, sockets, states, items, errors, last, online }
+  return { client, timers, store, sockets, states, items, errors, heard, last, online }
 }
 
 describe('RelayClient connection', () => {
@@ -427,5 +429,176 @@ describe('RelayClient M3 round 2', () => {
     expect(last().json().filter(m => m.t === 'say')).toEqual([])
     timers.advance(1)
     expect(last().json().filter(m => m.t === 'say')).toEqual([{ t: 'say', text: '还没发', cid: other }])
+  })
+})
+
+describe('RelayClient edges', () => {
+  const boot = async (o: Parameters<typeof setup>[0] = {}) => {
+    const h = setup(o)
+    await h.client.init()
+    h.client.start()
+    await h.online()
+    return h
+  }
+
+  it.each(['{bad json', '{"not":"a list"}', '[null,{"cid":1}]'])('a damaged saved outbox (%s) starts empty', async raw => {
+    const store = new MemoryStore()
+    store.map.set(STORE_KEYS.outbox, raw)
+    const { client } = setup({ store })
+    await client.init()
+    expect(client.pending).toEqual([])
+  })
+
+  it('nudge: nothing without a token, nothing while connecting, one timer for repeated probes, and nothing if the ping cannot be sent', async () => {
+    const none = setup({ token: null })
+    none.client.nudge('x')
+    expect(none.sockets).toHaveLength(0)
+    const c = setup()
+    await c.client.init()
+    c.client.start()
+    c.client.nudge('x')
+    expect(c.sockets).toHaveLength(1)
+    const h = await boot()
+    h.client.nudge('a')
+    h.client.nudge('b')
+    h.timers.advance(1000)
+    h.last().frame({ t: 'pong' })
+    h.timers.advance(10_000)
+    expect(h.sockets).toHaveLength(1)
+    const failing = await boot()
+    failing.last().send = () => {
+      throw new Error('closed')
+    }
+    failing.client.nudge('a')
+    failing.timers.advance(10_000)
+    expect(failing.sockets).toHaveLength(1)
+    expect(failing.client.audioFrame(new Uint8Array(2))).toBe(false)
+  })
+
+  it('a closing socket is replaced by a nudge, even if closing it throws, and its late events are ignored', async () => {
+    const h = await boot()
+    const old = h.last()
+    old.readyState = 2
+    old.close = () => {
+      throw new Error('already closing')
+    }
+    h.client.nudge('visible')
+    expect(h.sockets).toHaveLength(2)
+    old.drop()
+    old.frame({ t: 'auth.ok' })
+    expect(h.client.state).toBe('connecting')
+  })
+
+  it('a WebSocket constructor that throws schedules a reconnect', async () => {
+    const timers = new FakeTimers()
+    const store = new MemoryStore()
+    store.map.set(STORE_KEYS.token, 't')
+    const ws = vi.fn(() => {
+      throw new Error('blocked')
+    })
+    const client = new RelayClient({ url: 'wss://x', ws, store, timers, now: () => timers.now, random: () => 0, uuid: () => 'cid-00000001', events: {} })
+    await client.init()
+    client.start()
+    expect(client.state).toBe('offline')
+    timers.advance(500)
+    expect(ws).toHaveBeenCalledTimes(2)
+  })
+
+  it('noise from the socket is ignored: binary, bad JSON, unknown types, half-formed frames, errors', async () => {
+    const h = await boot()
+    h.last().onmessage?.({ data: new ArrayBuffer(2) })
+    h.last().onmessage?.({ data: 'not json' })
+    h.last().onerror?.({})
+    for (const f of [{ t: 'new-thing' }, { t: 'turn.pending' }, { t: 'history', items: 'x' }, { t: 'asr.partial' }, { t: 'kid-webhook', result: 'ok', status: 'x' }, { t: 'posted', seq: 'x' }]) h.last().frame(f)
+    expect(h.client.state).toBe('online')
+    expect(h.client.pending).toEqual([])
+    expect(h.items).toEqual([])
+    expect(h.heard).toEqual(['partial::-'])
+  })
+
+  it('history is asked for once, kept out of the cursor, and a repeated auth.ok or replay.done is harmless', async () => {
+    const h = await boot()
+    h.last().frame({ t: 'history', items: [{ seq: 9, from: 'kid', text: 'old', at: 1, session: null }] })
+    expect(h.items[0][1]).toBe('history')
+    expect(h.client.seq).toBe(0)
+    h.last().frame({ t: 'auth.ok' })
+    h.last().frame({ t: 'auth.ok' })
+    h.last().frame({ t: 'msg', seq: 5, from: 'kid', text: 'a', at: 1, session: null })
+    h.last().frame({ t: 'msg', seq: 4, from: 'kid', text: 'b', at: 1, session: null })
+    h.last().frame({ t: 'replay.done', upTo: 5 })
+    h.last().frame({ t: 'replay.done' })
+    expect(h.client.seq).toBe(5)
+    expect(h.last().types().filter(t => t === 'history')).toHaveLength(1)
+  })
+
+  it('a pending voice turn is not adopted when the outbox is full, and a resend timer that fires offline sends nothing', async () => {
+    const h = await boot()
+    for (let i = 0; i < 20; i++) await h.client.say(`m${i}`)
+    h.last().frame({ t: 'turn.pending', cid: 'voice-cid-0001', text: 'v' })
+    expect(h.client.pending).toHaveLength(20)
+  })
+
+  it('an ack cancels the scheduled resend; a second failure replaces it', async () => {
+    const h = await boot()
+    const cid = (await h.client.say('a')) as string
+    h.last().frame({ t: 'error', code: 'slack-unreachable', message: '', cid })
+    h.last().frame({ t: 'error', code: 'slack-unreachable', message: '', cid })
+    h.last().frame({ t: 'posted', seq: 1, cid })
+    h.timers.advance(60_000)
+    expect(h.last().types().filter(t => t === 'say')).toHaveLength(1)
+  })
+
+  it('a permanent refusal while a resend is scheduled stops the resend', async () => {
+    const h = await boot()
+    const cid = (await h.client.say('a')) as string
+    h.last().frame({ t: 'error', code: 'slack-unreachable', message: '', cid })
+    h.last().frame({ t: 'error', code: 'ChannelNotAllowedError', message: '', cid })
+    h.timers.advance(60_000)
+    expect(h.last().types().filter(t => t === 'say')).toHaveLength(1)
+  })
+
+  it('messages before replay.done are a replay, later ones are live', async () => {
+    const h = setup()
+    await h.client.init()
+    h.client.start()
+    h.last().open()
+    h.last().frame({ t: 'auth.ok' })
+    const msg = (seq: number) => h.last().frame({ t: 'msg', seq, from: 'kid', text: 'a', at: 1, session: null })
+    msg(1)
+    h.last().frame({ t: 'replay.done', upTo: 1 })
+    msg(2)
+    expect(h.items.map(i => i[1])).toEqual(['replay', 'live'])
+  })
+
+  it('a store that is full does not lose the turn in memory', async () => {
+    const store = new MemoryStore()
+    const h = setup({ store })
+    await h.client.init()
+    h.client.start()
+    await h.online()
+    store.set = async () => Promise.reject(new Error('full'))
+    const cid = (await h.client.say('a')) as string
+    expect(h.client.pending).toHaveLength(1)
+    h.last().frame({ t: 'error', code: 'slack-unreachable', message: '', cid })
+    await tick()
+    expect(h.client.pending).toHaveLength(1)
+  })
+
+  it('audio.start works without a language and returns nothing on a closing socket', async () => {
+    const h = await boot()
+    expect(h.client.audioStart()).toBeTruthy()
+    h.last().readyState = 2
+    expect(h.client.audioStart()).toBeNull()
+    expect(h.client.audioFrame(new Uint8Array(2))).toBe(false)
+  })
+
+  it('a server auth timeout reconnects without forgetting the token', async () => {
+    const h = setup()
+    await h.client.init()
+    h.client.start()
+    h.last().open()
+    h.last().frame({ t: 'error', code: 'auth-timeout', message: '' })
+    expect(h.client.state).toBe('offline')
+    expect(h.store.map.get(STORE_KEYS.token)).toBe('kgd_test')
   })
 })

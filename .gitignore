@@ -1,5 +1,6 @@
 node_modules/
 dist/
+coverage/
 *.ehpk
 .dev/
 .env

@@ -194,6 +194,11 @@ npm run pack
 npm run relay:typecheck
 npm run relay:test
 
+# Coverage (fails below 100 %) and end to end (real plugin, real relay in workerd, fake Slack / Deepgram / webhook)
+npm run coverage
+npm run relay:coverage
+npm run e2e
+
 # Local simulator
 npm run dev
 npm run simulate
@@ -222,6 +227,7 @@ npm run simulate
 │   ├── app.ts               # Glasses state machine, menus, pairing & voice UI
 │   └── lib/                 # Display queue, lens wrapping, conversation, relay/pairing clients
 ├── tests/                   # Plugin Vitest suite
+├── e2e/                     # End-to-end flows against the relay in Miniflare
 ├── relay/
 │   ├── wrangler.jsonc       # Cloudflare Worker + Durable Object config
 │   ├── .dev.vars.example    # Local secret template
