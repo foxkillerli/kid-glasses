@@ -387,4 +387,44 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const log = a.log.last(400).map(e => e.m).join('\n')
     for (const leak of ['SECRETKIDTEXT', 'SECRETVOICETEXT', 'kgd_secret_token_value', 'voice-cid-0009']) expect(log, leak).not.toContain(leak)
   })
+
+  it('one tap stops a tap-started recording even when a KK reply arrives while talking', async () => {
+    const { App } = await import('../src/app')
+    const bridge = {
+      audioControl: vi.fn(async () => true),
+      createStartUpPageContainer: vi.fn(async () => 0),
+      rebuildPageContainer: vi.fn(async () => true),
+      textContainerUpgrade: vi.fn(async () => true),
+      shutDownPageContainer: vi.fn(async () => true),
+      onEvenHubEvent: vi.fn(),
+      onLaunchSource: vi.fn(),
+      onDeviceStatusChanged: vi.fn(),
+      getDeviceInfo: vi.fn(async () => null),
+    } as unknown as EvenAppBridge
+    const store = new MemoryStore()
+    store.map.set(STORE_KEYS.token, 'kgd_saved')
+    const ws = new FakeWs('', [])
+    const app = new App(bridge, { render() {} }, null, { relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev', store, ws: () => ws, voiceTailMs: 0 })
+    const a = app as unknown as { onEvent(e: unknown): void; conv: { revealing: boolean } }
+    const tap = () => a.onEvent({ sysEvent: { eventType: 0 } })
+    await app.start()
+    await settle()
+    ws.open()
+    ws.frame({ t: 'auth.ok' })
+    tap()
+    await settle()
+    expect(ws.types()).toContain('audio.start')
+    a.onEvent(evenHubEventFromJson({ type: 'audioEvent', jsonData: { audioPcm: [1, 0] } }))
+    ws.frame({ t: 'msg', seq: 1, from: 'kid', text: '一段比较长的回复'.repeat(10), at: 1, session: null })
+    expect(a.conv.revealing).toBe(true)
+    tap()
+    await settle()
+    expect(ws.types().filter(t => t === 'audio.stop')).toHaveLength(1)
+    expect(a.conv.revealing).toBe(false)
+    ws.frame({ t: 'msg', seq: 2, from: 'kid', text: '又一段比较长的回复'.repeat(10), at: 1, session: null })
+    tap()
+    await settle()
+    expect(a.conv.revealing).toBe(false)
+    expect(ws.types().filter(t => t === 'audio.start')).toHaveLength(1)
+  })
 })

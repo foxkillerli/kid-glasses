@@ -972,7 +972,7 @@ export class App {
     }
     if (this.conv.revealing && (g === 'click' || g === 'up' || g === 'down')) {
       this.conv.skipReveal()
-      if (g === 'click') return
+      if (g === 'click' && !v.active) return
     }
     if (g === 'up') this.conv.prev()
     else if (g === 'down') this.conv.next()
