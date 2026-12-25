@@ -644,6 +644,39 @@ describe('HubCore Kid webhook', () => {
     expect(device.of('error')).toEqual([])
   })
 
+  it('a hanging webhook does not hold up later posts, hello or later voice turns', async () => {
+    let release = () => {}
+    const payloads: KidWebhookPayload[] = []
+    const hook: KidWebhook = {
+      notify: p => {
+        payloads.push(p)
+        if (payloads.length > 1) return Promise.resolve({ ok: true, status: 200, attempts: 1 })
+        return new Promise(r => (release = () => r({ ok: false, status: null, attempts: 2 })))
+      },
+    }
+    const asrs: FakeAsr[] = []
+    const { core, device, posts } = setup({ kidWebhook: hook, asr: { connect: async () => (asrs.push(new FakeAsr()), asrs[asrs.length - 1]) } })
+    const speak = async (text: string) => {
+      await core.onDeviceMessage(device, JSON.stringify({ t: 'audio.start' }))
+      await core.onDeviceMessage(device, new Uint8Array(3200))
+      await core.onDeviceMessage(device, JSON.stringify({ t: 'audio.stop' }))
+      asrs[asrs.length - 1].result(text, true, { duration: 0.1, fromFinalize: true })
+      for (let i = 0; i < 5; i++) await flush()
+    }
+    await speak('第一句')
+    expect(payloads).toHaveLength(1)
+    await speak('第二句')
+    void core.onDeviceMessage(device, JSON.stringify({ t: 'say', text: '第三句' }))
+    await core.onDeviceMessage(device, JSON.stringify({ t: 'hello', lastSeq: 0 }))
+    expect(posts.map(p => p.text)).toEqual(['〔眼镜〕第一句', '〔眼镜〕第二句', '〔眼镜〕第三句'])
+    expect(new Set(posts.slice(1).map(p => p.threadTs)).size).toBe(1)
+    expect(device.of('hello')).toHaveLength(1)
+    expect(device.of('kid-webhook').map(m => m.seq)).toEqual([2, 3])
+    release()
+    await flush()
+    expect(device.of('kid-webhook').map(m => [m.seq, m.result])).toEqual([[2, 'ok'], [3, 'ok'], [1, 'failed']])
+  })
+
   it('does not call the webhook when the Slack post fails', async () => {
     const { payloads, hook } = recordingHook()
     const { c } = core5(hook, { failPost: true })

@@ -73,6 +73,11 @@ interface VoiceTurn {
   owner: DeviceSocket
 }
 
+interface PostOutcome {
+  item: HistoryItem | null
+  webhook?: Promise<void>
+}
+
 interface PendingVoice {
   cid: string
   text: string
@@ -264,8 +269,10 @@ export class HubCore {
     }
   }
 
-  sayFromGlasses(raw: string, cid?: string, voice = false): Promise<HistoryItem | null> {
-    return this.enqueue(() => this.postNow(raw, cid, voice))
+  async sayFromGlasses(raw: string, cid?: string): Promise<HistoryItem | null> {
+    const { item, webhook } = await this.enqueue(() => this.postNow(raw, cid))
+    await webhook
+    return item
   }
 
   private async pendingVoice(): Promise<PendingVoice[]> {
@@ -315,7 +322,7 @@ export class HubCore {
     await this.deps.storage.put(CIDS_KEY, this.trimCids(list))
   }
 
-  private async postNow(raw: string, cid?: string, voice = false): Promise<HistoryItem | null> {
+  private async postNow(raw: string, cid?: string, voice = false): Promise<PostOutcome> {
     const cids = cid ? await this.liveCids() : []
     const known = cid ? cids.find(c => c.cid === cid) : undefined
     const others = cids.filter(c => c !== known)
@@ -324,12 +331,12 @@ export class HubCore {
       this.log(`say duplicate cid seq=${known.seq}`)
       await this.dropPendingVoice(cid)
       this.broadcast({ t: 'posted', seq: known.seq, text: prior?.text ?? '', cid, dup: true })
-      return prior ?? null
+      return { item: prior ?? null }
     }
     const slackText = toSlack(raw)
     if (!slackText) {
       this.broadcast({ t: 'error', code: 'empty-text', message: 'nothing to send', ...(cid ? { cid } : {}) })
-      return null
+      return { item: null }
     }
     const current = await this.currentSession()
     const pv = cid ? (await this.pendingVoice()).find(p => p.cid === cid) : undefined
@@ -344,7 +351,7 @@ export class HubCore {
       } catch (err) {
         this.log(`say reconcile failed ${errorName(err)}`)
         this.broadcast({ t: 'error', code: 'slack-unreachable', message: 'could not check whether the last attempt reached Slack', cid })
-        return null
+        return { item: null }
       }
       if (found) {
         this.log('say reconciled: earlier attempt had reached Slack')
@@ -354,7 +361,7 @@ export class HubCore {
       if (this.deps.now() - known.at < RECONCILE_SETTLE_MS) {
         this.log('say reconcile not settled; retry later')
         this.broadcast({ t: 'error', code: 'slack-unreachable', message: 'the last attempt may still reach Slack; retry later', cid })
-        return null
+        return { item: null }
       }
     }
     if (cid) await this.putCids([...others, { cid, state: 'sending', at: this.deps.now(), threadTs: session.threadTs, session: session.id }])
@@ -370,7 +377,7 @@ export class HubCore {
       const permanent = e instanceof ChannelNotAllowedError || e instanceof SlackConfigError
       if (permanent) await this.dropPendingVoice(cid)
       else if (cid && (voice || pv)) await this.keepPendingVoice(cid, raw, session)
-      return null
+      return { item: null }
     }
     return this.recordPosted(raw, cid, others, session, session.threadTs, posted, false)
   }
@@ -383,7 +390,7 @@ export class HubCore {
     postedThreadTs: string | null,
     posted: PostResult,
     reconciled: boolean,
-  ): Promise<HistoryItem> {
+  ): Promise<PostOutcome> {
     await this.dropPendingVoice(cid)
     const current = await this.deps.storage.get<Session>(SESSION_KEY)
     const sameSession = current?.id === session.id
@@ -408,7 +415,7 @@ export class HubCore {
     )
     this.log(`say posted seq=${item.seq} len=${item.text.length}${cid ? ' cid' : ''}${reconciled ? ' reconciled' : ''}`)
     this.broadcast({ t: 'posted', seq: item.seq, text: item.text, ...(cid ? { cid } : {}), ...(reconciled ? { dup: true } : {}) })
-    await this.notifyKid({ ...next, id: session.id, threadTs }, posted, item)
+    const webhook = this.notifyKid({ ...next, id: session.id, threadTs }, posted, item)
     if (this.deps.fastLane.enabled) {
       const answer = await this.deps.fastLane.answer(item.text)
       if (answer) {
@@ -416,7 +423,7 @@ export class HubCore {
         this.broadcast({ t: 'msg', ...this.toWire(fast) })
       }
     }
-    return item
+    return { item, webhook }
   }
 
   private async notifyKid(session: Session, posted: PostResult, item: HistoryItem): Promise<void> {
@@ -597,7 +604,7 @@ export class HubCore {
       },
     })
     this.turn = entry
-    this.turnChain = this.turnChain.then(() => result).then(text => (text ? this.sayFromGlasses(text, cid, true) : null)).catch(() => null)
+    this.turnChain = this.turnChain.then(() => result).then(text => (text ? this.enqueue(() => this.postNow(text, cid, true)) : null)).catch(() => null)
     this.log(`asr start lang=${lang}`)
     await entry.asr.start()
   }

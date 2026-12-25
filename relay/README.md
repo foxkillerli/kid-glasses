@@ -72,7 +72,7 @@ On a redeploy:
 
 ## Outbound: Slack post + Kid webhook
 
-For every glasses message, inside the post queue:
+For every glasses message (step 1 runs inside the post queue; step 2 runs outside it, so a slow webhook never holds up later posts, and webhook calls can overlap):
 
 1. Post `〔眼镜〕…` into the Kid DM with the user token, exactly as before. This is the record and the thread root.
 2. If `KID_WEBHOOK_URL` and `KID_WEBHOOK_SECRET` are both set, POST to Kid's webhook. If they are not set, the relay keeps post-only behaviour and reports the webhook as `skipped`.
