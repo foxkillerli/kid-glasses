@@ -220,7 +220,6 @@ npm run simulate
 ├── src/
 │   ├── main.ts              # Bridge boot & WebView mirror wiring
 │   ├── app.ts               # Glasses state machine, menus, pairing & voice UI
-│   ├── content/             # Glyph & capacity test pages
 │   └── lib/                 # Display queue, lens wrapping, conversation, relay/pairing clients
 ├── tests/                   # Plugin Vitest suite
 ├── relay/

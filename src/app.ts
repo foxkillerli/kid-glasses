@@ -8,14 +8,10 @@ import {
   type EvenAppBridge,
   type EvenHubEvent,
 } from '@evenrealities/even_hub_sdk'
-import { micHealth, micHealthLine, countFrameSource, rawAudioMeta, type FrameSourceCount, type MicHealthInput } from './lib/mic-health'
 import { DisplayQueue, type Layout, type TextBox } from './lib/display'
 import { classify, type Gesture } from './lib/events'
 import { RingLog, MemoryKV, type KV } from './lib/ringlog'
-import { PcmAccumulator, clipStats, formatDb, levelBar, toDbfs, bytesToSeconds, type ClipStats } from './lib/audio'
 import { newHeartbeat, tick, expectedTicks, lostTicks, formatDuration, hhmm, hhmmss, type HeartbeatState } from './lib/heartbeat'
-import { paginateLines } from './lib/paginate'
-import { LENS_TEXT } from './lib/lens-text'
 import { checkFrameSource, closeGlassesMic, openGlassesMic } from './lib/mic-control'
 import { SCREEN_W, SCREEN_H } from './lib/limits'
 import { RelayClient, newCid, type RelayState, type WsFactory, type WsLike } from './lib/relay-client'
@@ -24,32 +20,13 @@ import { Conversation, oneLine } from './lib/conversation'
 import { BridgeStore, type AsyncStore } from './lib/store'
 import { ASR_LANG_LABEL, ASR_LANG_SHORT, nextAsrLang, parseAsrLang, type AsrLang } from './lib/asr-lang'
 import { RELAY_TIMING, STORE_KEYS, relayWsUrl } from './lib/relay-config'
-import {
-  COMMON_HANZI,
-  PUNCT_SAMPLES,
-  WIDTH_SAMPLES,
-  MIXED_SAMPLES,
-  RARE_SAMPLES,
-  hanziLines,
-  sampleLines,
-  mixedLines,
-} from './content/glyphs'
-import { capacityPages, type CapacityPage } from './content/capacity'
-
 export const APP_NAME = 'Grok Connector'
 const HEARTBEAT_MS = 1000
-const NO_AUDIO_MS = 3000
-const BODY_MAX_LINES = LENS_TEXT.bodyLines
-const PAGE_MAX_BYTES = LENS_TEXT.pageMaxBytes
-
-export const ID = { cap: 1, status: 2, body: 3, hint: 4, full: 5 } as const
+export const ID = { cap: 1, status: 2, body: 3, hint: 4 } as const
 const STATUS_H = 32
 const HINT_H = 32
 const BODY_Y = STATUS_H
 const BODY_H = SCREEN_H - STATUS_H - HINT_H
-const FULL_PAD = 4
-export const FULL_GEOMETRY = `${SCREEN_W}x${SCREEN_H} pad${FULL_PAD}`
-
 function captureBox(): TextBox {
   return { id: ID.cap, name: 'cap', x: 0, y: 0, w: SCREEN_W, h: SCREEN_H, content: ' ', capture: true, padding: 0 }
 }
@@ -66,90 +43,15 @@ export function standardLayout(key: string, status: string, body: string, hint: 
   }
 }
 
-export function fullLayout(key: string, body: string): Layout {
-  return {
-    key,
-    boxes: [
-      captureBox(),
-      { id: ID.full, name: 'full', x: 0, y: 0, w: SCREEN_W, h: SCREEN_H, content: body, padding: FULL_PAD },
-    ],
-  }
-}
-
-export interface GlyphPage {
-  title: string
-  lines: string[]
-}
-
-export function glyphPages(): GlyphPage[] {
-  const pages: GlyphPage[] = []
-  const opts = { maxLines: BODY_MAX_LINES, maxBytes: PAGE_MAX_BYTES }
-  const hanzi = paginateLines(hanziLines(COMMON_HANZI), opts)
-  hanzi.forEach((lines, i) => pages.push({ title: `Hanzi ${i + 1}/${hanzi.length}`, lines }))
-  for (const [title, lines] of [
-    ['Punct', sampleLines(PUNCT_SAMPLES, 6)],
-    ['Full/half', sampleLines(WIDTH_SAMPLES, 5)],
-    ['Mixed', mixedLines(MIXED_SAMPLES)],
-    ['Rare', sampleLines(RARE_SAMPLES, 6)],
-  ] as const) {
-    const chunks = paginateLines([...lines], opts)
-    chunks.forEach((l, i) => pages.push({ title: chunks.length > 1 ? `${title} ${i + 1}/${chunks.length}` : title, lines: l }))
-  }
-  return pages
-}
-
 type Screen =
   | { kind: 'kid' }
   | { kind: 'menu'; cursor: number }
-  | { kind: 'glyph'; page: number }
-  | { kind: 'cap'; page: number }
-  | { kind: 'mic' }
-  | { kind: 'bg' }
 
 const MENU: Array<{ label: string; open?: () => Screen; action?: 'lang' | 'session' }> = [
   { label: 'KK', open: () => ({ kind: 'kid' }) },
   { label: '语言', action: 'lang' },
   { label: '新对话（Slack 新话题）', action: 'session' },
-  { label: 'Glyph test (CJK)', open: () => ({ kind: 'glyph', page: 0 }) },
-  { label: 'Page capacity', open: () => ({ kind: 'cap', page: 0 }) },
-  { label: 'Mic capture', open: () => ({ kind: 'mic' }) },
-  { label: 'Background probe', open: () => ({ kind: 'bg' }) },
 ]
-
-interface MicState {
-  recording: boolean
-  mode: 'long' | 'tap'
-  startedAt: number
-  acc: PcmAccumulator | null
-  last: ClipStats | null
-  lastControl: string
-  framesWhileIdle: number
-  lastLongEndAt: number
-  lastFrameAt: number
-  src: FrameSourceCount
-  lastSrc: FrameSourceCount | null
-  lastDir: string
-  lastRole: string
-  lastRaw: string
-  alerted: boolean
-  dropped: number
-  lastDropReason: string
-}
-
-interface DeviceView {
-  conn: string
-  wear: string
-  bat: string
-}
-
-const NO_SRC: FrameSourceCount = { glasses: 0, phone: 0, other: 0 }
-
-function srcSummary(c: FrameSourceCount): string {
-  const parts = [`glasses ${c.glasses}`]
-  if (c.phone) parts.push(`PHONE ${c.phone}`)
-  if (c.other) parts.push(`other ${c.other}`)
-  return parts.join(' ')
-}
 
 interface BootInfo {
   boot: number
@@ -235,31 +137,9 @@ export class App {
   private readonly liveWaitLimitMs: number
   private liveWaitedMs = 0
   private lastLiveTick = 0
-  private readonly glyphs = glyphPages()
-  private readonly caps: CapacityPage[] = capacityPages(FULL_GEOMETRY)
   private readonly origin: string | null
   private hb: HeartbeatState
   private readonly bootInfo: BootInfo
-  private readonly mic: MicState = {
-    recording: false,
-    mode: 'tap',
-    startedAt: 0,
-    acc: null,
-    last: null,
-    lastControl: '-',
-    framesWhileIdle: 0,
-    lastLongEndAt: 0,
-    lastFrameAt: 0,
-    src: { ...NO_SRC },
-    lastSrc: null,
-    lastDir: '-',
-    lastRole: '-',
-    lastRaw: '-',
-    alerted: false,
-    dropped: 0,
-    lastDropReason: '',
-  }
-  private device: DeviceView = { conn: '?', wear: '?', bat: '?' }
   private created = false
   private lastGesture = '-'
   private eventsSeen = 0
@@ -314,11 +194,11 @@ export class App {
           const kid = this.conv.upsert(items, kind)
           if (kid && this.screen.kind === 'menu') this.screen = { kind: 'kid' }
           if (kid) this.note(`kid reply seq=${kid.seq} len=${kid.text.length}`)
-          this.kidChanged(!!kid)
+          this.render()
         },
         outbox: entries => {
           this.conv.setPending(entries)
-          this.kidChanged(false)
+          this.render()
         },
         posted: (seq, cid, dup) => this.note(`posted seq=${seq}${cid ? ' cid' : ''}${dup ? ' dup' : ''}`),
         error: (code, _message, cid) => {
@@ -335,7 +215,7 @@ export class App {
             if (kind === 'final' && !text) this.clearLive()
             else this.conv.setLive(text)
           }
-          this.kidChanged(false)
+          this.render()
         },
         webhook: (result, status) => {
           if (result !== 'ok') this.note(`kid webhook ${result}${status !== null ? ` ${status}` : ''}`)
@@ -353,7 +233,7 @@ export class App {
       log: m => this.note(m),
       onView: v => {
         this.note(`pairing ${v.phase}${v.detail ? ` (${v.detail})` : ''}`)
-        this.kidChanged(false)
+        this.render()
       },
       onToken: async token => {
         this.note('pairing done, token stored')
@@ -389,7 +269,7 @@ export class App {
     this.bridge.onEvenHubEvent(ev => this.onEvent(ev))
     this.render()
     setInterval(() => this.onHeartbeat(), HEARTBEAT_MS)
-    setInterval(() => this.onMicRefresh(), 250)
+    setInterval(() => this.onVoiceTick(), 250)
     this.asrLang = parseAsrLang(await this.store.get(STORE_KEYS.asrLang).catch(() => null))
     if (!this.origin) {
       this.note('no relay address yet')
@@ -414,18 +294,12 @@ export class App {
     }
     if (st === 'need-pair') void this.pairing.begin()
     else this.pairing.cancel()
-    this.kidChanged(false)
+    this.render()
   }
 
   private showFlash(text: string): void {
     this.flash = { text, until: Date.now() + FLASH_MS }
-    this.kidChanged(false)
-  }
-
-  private kidChanged(rebuild: boolean): void {
-    if (this.screen.kind !== 'kid' && this.screen.kind !== 'menu') return
-    if (rebuild) this.render()
-    else this.refresh()
+    this.render()
   }
 
   private installLifecycleLogging(): void {
@@ -457,7 +331,6 @@ export class App {
     }
     let lastStatus = ''
     const onStatus = (st: DeviceStatus, via: string) => {
-      this.device = { conn: String(st.connectType), wear: String(st.isWearing), bat: String(st.batteryLevel) }
       const s = `conn=${st.connectType} wear=${st.isWearing} bat=${st.batteryLevel} chg=${st.isCharging} case=${st.isInCase}`
       if (s !== lastStatus) this.note(`device${via} ${s}`)
       lastStatus = s
@@ -519,14 +392,6 @@ export class App {
         return 'KK'
       case 'menu':
         return 'Menu'
-      case 'glyph':
-        return `${this.glyphs[this.screen.page].title} (${this.screen.page + 1}/${this.glyphs.length})`
-      case 'cap':
-        return this.caps[this.screen.page].title
-      case 'mic':
-        return 'Mic'
-      case 'bg':
-        return 'BG probe'
     }
   }
 
@@ -603,22 +468,14 @@ export class App {
     return `按住说话 滑动翻页 双击菜单${page}`
   }
 
-  private layoutKey(): string {
-    const s = this.screen
-    return s.kind === 'glyph' || s.kind === 'cap' ? `${s.kind}:${s.page}` : s.kind
+  private layout(): Layout {
+    return standardLayout(this.screen.kind, this.statusLine(), this.bodyText(), this.hintText())
   }
 
   private render(): void {
-    const key = this.layoutKey()
-    const s = this.screen
-    let layout: Layout
-    if (s.kind === 'cap' && this.caps[s.page].fullscreen) {
-      layout = fullLayout(key, this.caps[s.page].body)
-    } else {
-      layout = standardLayout(key, this.statusLine(), this.bodyText(), this.hintText())
-    }
-    if (this.pendingKey !== key) {
-      this.pendingKey = key
+    const layout = this.layout()
+    if (this.pendingKey !== layout.key) {
+      this.pendingKey = layout.key
       this.display.setLayout(layout)
     } else {
       for (const b of layout.boxes) if (b.id !== ID.cap) this.display.setText(b.id, b.content)
@@ -633,34 +490,12 @@ export class App {
     this.render()
   }
 
-  private refresh(): void {
-    const key = this.layoutKey()
-    if (this.pendingKey !== key) return this.render()
-    const s = this.screen
-    if (s.kind === 'cap' && this.caps[s.page].fullscreen) {
-      this.mirror.render(this.display.layout, this.mirrorExtra())
-      return
-    }
-    this.display.setText(ID.status, this.statusLine())
-    if (s.kind === 'mic' || s.kind === 'bg' || s.kind === 'kid' || s.kind === 'menu') this.display.setText(ID.body, this.bodyText())
-    this.display.setText(ID.hint, this.hintText())
-    this.mirror.render(standardLayout(key, this.statusLine(), this.bodyText(), this.hintText()), this.mirrorExtra())
-  }
-
   private hintText(): string {
     switch (this.screen.kind) {
       case 'kid':
         return this.kidHint()
       case 'menu':
         return 'swipe: move  tap: open  2tap: exit'
-      case 'glyph':
-        return 'swipe dn: next  up: prev  2tap: menu'
-      case 'cap':
-        return 'swipe dn: next  up: prev  2tap: menu'
-      case 'mic':
-        return this.mic.recording ? 'release / tap: stop' : 'hold: rec  tap: toggle  2tap: menu'
-      case 'bg':
-        return 'hold: clear log  2tap: menu'
     }
   }
 
@@ -671,79 +506,21 @@ export class App {
         return this.kidBody()
       case 'menu':
         return [
-          '菜单（测试页在下面）',
+          '菜单',
           ...MENU.map((m, i) => `${i === s.cursor ? '>' : ' '} ${i + 1}. ${m.action === 'lang' ? `语言：${ASR_LANG_LABEL[this.asrLang]}（单击切换）` : m.label}`),
           `boot #${this.bootInfo.boot}  last: ${this.lastGesture}`,
         ].join('\n')
-      case 'glyph':
-        return this.glyphs[s.page].lines.join('\n')
-      case 'cap':
-        return this.caps[s.page].body
-      case 'mic':
-        return this.micBody()
-      case 'bg':
-        return this.bgBody(4)
     }
   }
 
-  private micHealthInput(): MicHealthInput {
-    const m = this.mic
-    return {
-      recording: m.recording,
-      startedAt: m.startedAt,
-      frames: m.acc?.frames ?? 0,
-      lastFrameAt: m.lastFrameAt,
-      now: Date.now(),
-      timeoutMs: NO_AUDIO_MS,
-    }
-  }
-
-  private micBody(): string {
-    const m = this.mic
-    const d = this.device
-    const lines: string[] = []
-    const devLine = `conn ${d.conn}  wear ${d.wear}  bat ${d.bat}`
-    if (m.recording && m.acc) {
-      const db = toDbfs(m.acc.lastFrameRms)
-      const hi = this.micHealthInput()
-      const h = micHealth(hi)
-      lines.push(`● REC src: glasses (${m.mode})  ${bytesToSeconds(m.acc.totalBytes).toFixed(1)}s`)
-      lines.push(`frames ${m.acc.frames}  bytes ${m.acc.totalBytes}`)
-      lines.push(`${levelBar(db)} ${formatDb(db)}dB rms ${Math.round(m.acc.lastFrameRms)}`)
-      lines.push(h === 'no-frames' || h === 'stalled' ? micHealthLine(h, hi) : `ev src ${srcSummary(m.src)} dir ${m.lastDir}`)
-      lines.push(`audioControl ${m.lastControl}`)
-      lines.push(devLine)
-      lines.push(`host: ${m.lastRaw}`.slice(0, 46))
-      if (m.dropped) lines.push(`!! dropped ${m.dropped} non-glasses (${m.lastDropReason})`.slice(0, 46))
-    } else {
-      lines.push(`○ idle  src: glasses (only)`)
-      lines.push(`audioControl ${m.lastControl}`)
-      lines.push(devLine)
-      if (m.last) {
-        const c = m.last
-        lines.push(`last: ${c.seconds.toFixed(2)}s ${c.bytes}B ${c.frames}fr${m.framesWhileIdle ? ` +${m.framesWhileIdle} idle` : ''}`)
-        lines.push(c.frames === 0 ? '!! last clip got NO AUDIO FRAMES' : `rms ${formatDb(c.rmsDb)}dB peak ${formatDb(c.peakDb)}dB`)
-        if (m.lastSrc) lines.push(`ev src ${srcSummary(m.lastSrc)} dir ${m.lastDir}`)
-        lines.push(`host: ${m.lastRaw}`.slice(0, 46))
-        if (m.dropped) lines.push(`!! dropped ${m.dropped} non-glasses (${m.lastDropReason})`.slice(0, 46))
-      } else {
-        lines.push('last clip: none')
-        if (m.framesWhileIdle > 0) lines.push(`idle frames: ${m.framesWhileIdle}`)
-      }
-    }
-    return lines.slice(0, BODY_MAX_LINES).join('\n')
-  }
-
-  private bgBody(logLines: number): string {
+  private diagnostics(): string {
     const now = Date.now()
     const exp = expectedTicks(this.hb, now, HEARTBEAT_MS)
-    const lines = [
+    return [
       `ticks ${this.hb.ticks}/${exp} lost ${lostTicks(this.hb, now, HEARTBEAT_MS)} maxgap ${(this.hb.maxGapMs / 1000).toFixed(1)}s`,
       `relay ${this.relay.state}${this.relayDetail ? ` ${this.relayDetail}` : ''}`.slice(0, 44),
       `boot #${this.bootInfo.boot} up ${formatDuration(now - this.hb.startedAt)} log ${this.log.size}`,
-    ]
-    for (const e of this.log.last(logLines)) lines.push(`${hhmmss(e.t)} ${e.m}`.slice(0, 44))
-    return lines.join('\n')
+    ].join('\n')
   }
 
   private mirrorExtra(): string {
@@ -751,12 +528,11 @@ export class App {
       `events seen: ${this.eventsSeen}  last gesture: ${this.lastGesture}`,
       `display writes: ${this.display.writes}  failures: ${this.display.failures}  timeouts: ${this.display.timeouts} ${this.display.lastError}`,
       '',
-      this.bgBody(0),
+      this.diagnostics(),
       '',
       '--- log (newest last) ---',
       ...this.log.last(40).map(e => `${hhmmss(e.t)} b${e.b} ${e.m}`),
     ]
-    if (this.screen.kind === 'cap') lines.unshift(`HOW TO READ: ${this.caps[this.screen.page].howToRead}`, '')
     return lines.join('\n')
   }
 
@@ -767,26 +543,16 @@ export class App {
     if (r.isLongGap) this.note(`tick gap ${(r.gapMs / 1000).toFixed(1)}s at tick ${this.hb.ticks}`)
     if (this.hb.ticks % 30 === 0) this.note(`tick ${this.hb.ticks} exp ${expectedTicks(this.hb, now, HEARTBEAT_MS)}`)
     this.kv.setItem('kg.hb', JSON.stringify(this.hb))
-    this.refresh()
+    this.render()
   }
 
-  private onMicRefresh(): void {
-    const m = this.mic
-    if (m.recording && !m.alerted) {
-      const hi = this.micHealthInput()
-      const h = micHealth(hi)
-      if (h === 'no-frames' || h === 'stalled') {
-        m.alerted = true
-        this.note(`${micHealthLine(h, hi)} (${this.device.conn} wear=${this.device.wear})`)
-      }
-    }
-    if (this.screen.kind === 'mic' && m.recording) this.refresh()
+  private onVoiceTick(): void {
     if (this.voice.active && Date.now() - this.voice.startedAt > VOICE_MAX_MS) {
       void this.stopVoice('max-length', true)
       this.showFlash('说满 60 秒，已自动发送')
     }
-    if (this.voice.active && this.screen.kind === 'kid') this.refresh()
-    if (this.conv.revealing && this.conv.tick() && this.screen.kind === 'kid') this.refresh()
+    if (this.voice.active && this.screen.kind === 'kid') this.render()
+    if (this.conv.revealing && this.conv.tick() && this.screen.kind === 'kid') this.render()
     this.checkLiveWait()
   }
 
@@ -834,48 +600,23 @@ export class App {
   }
 
   private onAudio(a: AudioEventPayload, raw: unknown): void {
-    const m = this.mic
     const pcm = a.audioPcm
     if (!pcm) return
-    if (this.voice.active || (this.voice.tailing && !this.mic.recording)) {
-      const verdict = checkFrameSource(a.source, raw)
-      if (!verdict.accept) {
-        this.voice.dropped++
-        if (this.voice.dropped === 1) this.note(`!! voice dropped non-glasses frame (${verdict.reason})`)
-        return
-      }
-      if (!this.relay.audioFrame(pcm)) {
-        if (this.voice.active) {
-          void this.stopVoice('send-failed', false)
-          this.showFlash('连接断了，这句没发出去')
-        }
-        return
-      }
-      this.voice.frames++
+    if (!this.voice.active && !this.voice.tailing) return
+    const verdict = checkFrameSource(a.source, raw)
+    if (!verdict.accept) {
+      this.voice.dropped++
+      if (this.voice.dropped === 1) this.note(`!! voice dropped non-glasses frame (${verdict.reason})`)
       return
     }
-    if (m.recording && m.acc) {
-      const verdict = checkFrameSource(a.source, raw)
-      if (!verdict.accept) {
-        m.dropped++
-        m.lastDropReason = verdict.reason
-        if (m.dropped === 1) this.note(`!! dropped non-glasses audio frame (${verdict.reason}) host: ${rawAudioMeta(raw)}`)
-        return
+    if (!this.relay.audioFrame(pcm)) {
+      if (this.voice.active) {
+        void this.stopVoice('send-failed', false)
+        this.showFlash('连接断了，这句没发出去')
       }
-      const first = m.acc.frames === 0
-      m.acc.push(pcm)
-      m.lastFrameAt = Date.now()
-      m.alerted = false
-      m.src = countFrameSource(m.src, a.source)
-      m.lastDir = a.direction === null || a.direction === undefined ? 'null' : String(a.direction)
-      m.lastRole = String(a.speakerRole ?? '-')
-      m.lastRaw = rawAudioMeta(raw)
-      if (first) {
-        this.note(`first audio frame ${pcm.length}B after ${m.lastFrameAt - m.startedAt}ms src=${a.source} dir=${m.lastDir} role=${m.lastRole} host: ${m.lastRaw}`)
-      }
-    } else {
-      m.framesWhileIdle++
+      return
     }
+    this.voice.frames++
   }
 
   private onGesture(g: Gesture): void {
@@ -883,10 +624,6 @@ export class App {
       case 'fgEnter':
         this.relay.nudge('fgEnter')
         if (this.voice.active) void openGlassesMic(this.bridge).then(r => this.note(`voice re-arm audioControl -> ${r}`))
-        if (this.mic.recording) {
-          this.note('fgEnter while recording -> re-arm audioControl')
-          void openGlassesMic(this.bridge).then(r => this.note(`re-arm audioControl -> ${r}`))
-        }
         this.forceRedraw()
         return
       case 'fgExit':
@@ -894,7 +631,6 @@ export class App {
         return
       case 'abnormalExit':
       case 'systemExit':
-        if (this.mic.recording) void this.stopRecording('exit')
         if (this.voice.active) void this.stopVoice('exit', false)
         return
       default:
@@ -907,7 +643,6 @@ export class App {
         void this.bridge.shutDownPageContainer(1)
         return
       }
-      if (s.kind === 'mic' && this.mic.recording) void this.stopRecording('leave')
       if (s.kind === 'kid' && this.voice.active) void this.stopVoice('leave', false)
       this.screen = { kind: 'menu', cursor: Math.max(0, MENU.findIndex(m => m.open?.().kind === s.kind)) }
       this.render()
@@ -927,40 +662,8 @@ export class App {
           else if (item.open) this.screen = item.open()
         }
         break
-      case 'glyph':
-        if (g === 'down') s.page = (s.page + 1) % this.glyphs.length
-        else if (g === 'up') s.page = (s.page + this.glyphs.length - 1) % this.glyphs.length
-        break
-      case 'cap':
-        if (g === 'down') s.page = (s.page + 1) % this.caps.length
-        else if (g === 'up') s.page = (s.page + this.caps.length - 1) % this.caps.length
-        break
-      case 'mic':
-        this.onMicGesture(g)
-        break
-      case 'bg':
-        if (g === 'longStart') {
-          this.log.clear()
-          this.hb = newHeartbeat(Date.now())
-          this.note('log cleared, heartbeat reset')
-        }
-        break
     }
     this.render()
-  }
-
-  private onMicGesture(g: Gesture): void {
-    const m = this.mic
-    if (g === 'longStart') {
-      if (!m.recording) void this.startRecording('long')
-    } else if (g === 'longEnd') {
-      m.lastLongEndAt = Date.now()
-      if (m.recording && m.mode === 'long') void this.stopRecording('release')
-    } else if (g === 'click') {
-      if (Date.now() - m.lastLongEndAt < 700) return
-      if (m.recording) void this.stopRecording('tap')
-      else void this.startRecording('tap')
-    }
   }
 
   private onKidGesture(g: Gesture): void {
@@ -1011,7 +714,7 @@ export class App {
 
   private async startVoice(mode: 'long' | 'tap'): Promise<void> {
     const v = this.voice
-    if (v.active || v.tailing || this.mic.recording) return
+    if (v.active || v.tailing) return
     if (this.relay.state !== 'online') {
       this.showFlash(`现在${STATE_TEXT[this.relay.state]}，不能说话`)
       return
@@ -1026,7 +729,7 @@ export class App {
     this.conv.skipReveal()
     this.conv.setLive(null)
     this.liveCid = cid
-    this.refresh()
+    this.render()
     let r: unknown
     try {
       r = await openGlassesMic(this.bridge)
@@ -1067,61 +770,6 @@ export class App {
       this.clearLive()
       this.showFlash('没收到眼镜的声音，这句没发出去')
     }
-    this.refresh()
-  }
-
-  private async startRecording(mode: 'long' | 'tap'): Promise<void> {
-    const m = this.mic
-    if (this.voice.active || this.voice.tailing) return
-    m.recording = true
-    m.mode = mode
-    m.startedAt = Date.now()
-    m.acc = new PcmAccumulator(120)
-    m.framesWhileIdle = 0
-    m.lastFrameAt = 0
-    m.src = { ...NO_SRC }
-    m.lastDir = '-'
-    m.lastRole = '-'
-    m.lastRaw = '-'
-    m.alerted = false
-    m.dropped = 0
-    m.lastDropReason = ''
-    m.lastControl = 'open -> pending'
     this.render()
-    let r: unknown
-    try {
-      r = await openGlassesMic(this.bridge)
-    } catch (err) {
-      r = `throw ${String(err).slice(0, 40)}`
-    }
-    m.lastControl = `open -> ${String(r)}`
-    this.note(`rec start ${mode} src=glasses audioControl -> ${String(r)} ${this.device.conn} wear=${this.device.wear}`)
-    this.render()
-  }
-
-  private async stopRecording(reason: string): Promise<void> {
-    const m = this.mic
-    if (!m.recording) return
-    m.recording = false
-    let r: unknown
-    try {
-      r = await closeGlassesMic(this.bridge)
-    } catch (err) {
-      r = `throw ${String(err).slice(0, 40)}`
-    }
-    m.lastControl = `close -> ${String(r)}`
-    if (m.acc) {
-      m.last = clipStats(m.acc)
-      m.lastSrc = { ...m.src }
-      const c = m.last
-      this.note(
-        `rec stop ${reason} ${c.seconds.toFixed(2)}s ${c.bytes}B ${c.frames}fr wall ${((Date.now() - m.startedAt) / 1000).toFixed(2)}s rms ${formatDb(c.rmsDb)} peak ${formatDb(c.peakDb)} ev-src ${srcSummary(m.src)} dir ${m.lastDir} role ${m.lastRole} host: ${m.lastRaw} dropped ${m.dropped}`,
-      )
-    }
-    this.render()
-  }
-
-  lastClipSamples(): Int16Array | null {
-    return this.mic.acc ? this.mic.acc.samples() : null
   }
 }

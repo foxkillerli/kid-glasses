@@ -1,13 +1,18 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { evenHubEventFromJson, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { checkFrameSource } from '../src/lib/mic-control'
+import { STORE_KEYS } from '../src/lib/relay-config'
+import { MemoryStore } from '../src/lib/store'
+import { FakeWs } from './relay-fakes'
 
 const flush = () => new Promise(r => setTimeout(r, 0))
 
 beforeAll(() => {
   const g = globalThis as Record<string, unknown>
   g.window = g.window ?? globalThis
-  ;(g.window as Record<string, unknown>).location = { protocol: 'http:', host: 'localhost', hostname: 'localhost' }
+  const w = g.window as Record<string, unknown>
+  w.addEventListener = w.addEventListener ?? (() => {})
+  w.location = { protocol: 'http:', host: 'localhost', hostname: 'localhost' }
   g.document = g.document ?? { visibilityState: 'visible', addEventListener() {} }
 })
 
@@ -33,8 +38,8 @@ describe('checkFrameSource', () => {
   })
 })
 
-describe('App mic path end to end (fake bridge, real SDK event parsing)', () => {
-  it('only ever requests the glasses mic and never records frames labelled as another source', async () => {
+describe('App voice path end to end (fake bridge, real SDK event parsing)', () => {
+  it('only ever requests the glasses mic and never sends frames labelled as another source', async () => {
     const { App } = await import('../src/app')
     const audioControl = vi.fn(async (_open: boolean, _source?: string) => true)
     const bridge = {
@@ -43,17 +48,21 @@ describe('App mic path end to end (fake bridge, real SDK event parsing)', () => 
       rebuildPageContainer: vi.fn(async () => true),
       textContainerUpgrade: vi.fn(async () => true),
       shutDownPageContainer: vi.fn(async () => true),
+      onEvenHubEvent: vi.fn(),
+      onLaunchSource: vi.fn(),
+      onDeviceStatusChanged: vi.fn(),
+      getDeviceInfo: vi.fn(async () => null),
     } as unknown as EvenAppBridge
-    const app = new App(bridge, { render() {} }, null)
+    const store = new MemoryStore()
+    store.map.set(STORE_KEYS.token, 'kgd_saved')
+    const ws = new FakeWs('', [])
+    const app = new App(bridge, { render() {} }, null, { relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev', store, ws: () => ws, voiceTailMs: 0 })
     const send = (ev: Record<string, unknown>) => (app as unknown as { onEvent(e: unknown): void }).onEvent(ev)
+    await app.start()
+    ws.open()
+    ws.frame({ t: 'auth.ok' })
 
-    send({ sysEvent: { eventType: 3 } })
-    send({ textEvent: { eventType: 2 } })
-    send({ textEvent: { eventType: 2 } })
-    send({ textEvent: { eventType: 2 } })
-    send({ textEvent: { eventType: 2 } })
-    send({ textEvent: { eventType: 2 } })
-    send({ sysEvent: {} })
+    send(audio({ audioPcm: [5, 0], source: 'glasses' }))
     send({ sysEvent: { eventType: 9 } })
     await flush()
 
@@ -74,9 +83,8 @@ describe('App mic path end to end (fake bridge, real SDK event parsing)', () => 
       [true, 'glasses'],
       [false, 'glasses'],
     ])
-    expect(Array.from(app.lastClipSamples() ?? [])).toEqual([1, 2, 3])
-    const mic = (app as unknown as { mic: { dropped: number; lastDropReason: string } }).mic
-    expect(mic.dropped).toBe(4)
-    expect(mic.lastDropReason).toBe('host-audioSource:phone')
+    const sent = ws.sent.filter(d => typeof d !== 'string') as Uint8Array[]
+    expect(sent.map(b => Array.from(b))).toEqual([[1, 0, 2, 0], [3, 0]])
+    expect((app as unknown as { voice: { dropped: number } }).voice.dropped).toBe(4)
   })
 })
