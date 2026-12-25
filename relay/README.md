@@ -223,10 +223,10 @@ The device token never passes through a chat and is not in the public bundle. A 
 1. The plugin, which has no token yet, calls `POST /pair/start`.
    - The relay answers `{pairId, code, expiresAt}`: `pairId` is 128 random bits, `code` is 6 digits, and the pairing expires after 5 min.
    - Limits: 3 starts per minute per client, and at most 5 active pairings. The client key is `sha256(CF-Connecting-IP)[:16]`, kept in memory only and never logged.
-2. The lens shows the code. the user types `配对 123456` by hand in the the user ↔ Kid DM.
+2. The lens shows the code. the user types `pair 123456` or `配对 123456` by hand in the the user ↔ Kid DM.
 3. The router treats it as a confirmation only if **all** of these hold:
    - It is in `KID_DM_CHANNEL_ID`.
-   - The text is `配对` and the six digits. Slack formatting (backticks, `*`, `_`, `~`), a colon and a final full stop are ignored, so a pasted command works.
+   - The text is `配对` or `pair` and the six digits. Slack formatting (backticks, `*`, `_`, `~`), a colon and a final full stop are ignored, so a pasted command works.
    - It has no `subtype`, `bot_id`, `app_id`, `bot_profile` or `hidden`. The relay's own user-token posts carry `app_id` / `bot_profile`, so they can never confirm.
    - The sender is the installing user from `authorizations`, if present.
 4. The hub then requires `user == auth.test user id` (the user).
@@ -242,7 +242,7 @@ Device auth accepts `DEVICE_TOKEN` or a paired token. A rejected paired token (c
 
 **Revoking.**
 
-- the user sends `撤销配对` in the same DM, with the same checks as above. Every device whose pairing the user confirmed before that message is deleted, even if it collected its token after the revoke was sent, and its sockets are closed with 4401 `revoked`. A redelivered or late revoke cannot remove devices confirmed after it.
+- the user sends `unpair` or `撤销配对` in the same DM, with the same checks as above. Every device whose pairing the user confirmed before that message is deleted, even if it collected its token after the revoke was sent, and its sockets are closed with 4401 `revoked`. A redelivered or late revoke cannot remove devices confirmed after it.
 - Rotating `DEVICE_TOKEN` does **not** revoke paired tokens, and `撤销配对` does not affect `DEVICE_TOKEN`.
 - Fallback without Slack: delete the DO storage keys `pair:devices` and `pair:pending`. The other DO keys (history, session) are unaffected.
 

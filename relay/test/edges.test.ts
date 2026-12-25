@@ -200,7 +200,7 @@ describe('small modules', () => {
   })
 
   it('fromSlack names channels and groups, with a fallback when the name is missing', () => {
-    expect(fromSlack('<#C0123|general> <#C0123|> <!subteam^S01|@team> <!subteam^S01>')).toBe('#general #频道 @team @群组')
+    expect(fromSlack('<#C0123|general> <#C0123|> <!subteam^S01|@team> <!subteam^S01>')).toBe('#general #channel @team @group')
   })
 
   it.each([
@@ -221,13 +221,13 @@ describe('routeSlackEvent edges', () => {
   const FOX = 'UFOX12345'
   const ev = (event: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ type: 'event_callback', event_id: 'Ev1', authorizations: [{ user_id: FOX, is_bot: false }], event: { type: 'message', channel: KID, channel_type: 'im', ...event }, ...extra })
 
-  it.each(['`配对 123456`', '```配对 123456```', '*配对 123456*', '配对：123456', '配对 123456。', '\u200b配对 123456\ufeff'])('accepts the pairing command as people paste it: %s', text => {
+  it.each(['`配对 123456`', '```配对 123456```', '*配对 123456*', '配对：123456', '配对 123456。', 'pair 123456', '`Pair: 123456`', '\u200b配对 123456\ufeff'])('accepts the pairing command as people paste it: %s', text => {
     expect(routeSlackEvent(ev({ user: FOX, text, ts: '1.1' }), KID)).toMatchObject({ kind: 'pair-confirm', code: '123456' })
   })
 
   it('accepts a pasted revoke, and still refuses text around the command', () => {
-    expect(routeSlackEvent(ev({ user: FOX, text: '`撤销配对`', ts: '1.1' }), KID)).toMatchObject({ kind: 'pair-revoke' })
-    for (const text of ['请配对 123456', '配对 123456 谢谢', '配对 1234567', '不要撤销配对']) expect(routeSlackEvent(ev({ user: FOX, text, ts: '1.1' }), KID)).toEqual({ kind: 'ignore', reason: 'own-message' })
+    for (const text of ['`撤销配对`', 'unpair', 'Unpair.']) expect(routeSlackEvent(ev({ user: FOX, text, ts: '1.1' }), KID)).toMatchObject({ kind: 'pair-revoke' })
+    for (const text of ['please pair 123456', 'repair 123456', 'unpair 123456', '请配对 123456', '配对 123456 谢谢', '配对 1234567', '不要撤销配对']) expect(routeSlackEvent(ev({ user: FOX, text, ts: '1.1' }), KID)).toEqual({ kind: 'ignore', reason: 'own-message' })
   })
 
   it.each([
@@ -247,7 +247,7 @@ describe('routeSlackEvent edges', () => {
     const r = (event: Record<string, unknown>) => routeSlackEvent(ev({ user: 'UKID', ts: '1.1', ...event }, { event_id: undefined, authorizations: [null, { user_id: 'UKID', is_bot: true }] }), KID)
     expect(r({ text: 'hi' })).toMatchObject({ message: { eventId: 'message:1.1:' } })
     expect(r({ text: 'hi', event_ts: '2.2' })).toMatchObject({ message: { eventId: 'message:1.1:2.2' } })
-    expect(r({ subtype: 'file_share' })).toMatchObject({ message: { text: '[文件]' } })
+    expect(r({ subtype: 'file_share' })).toMatchObject({ message: { text: '[文件/File]' } })
   })
 })
 

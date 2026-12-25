@@ -38,10 +38,10 @@ export function isFromGlasses(slackText: string | undefined): boolean {
 export function fromSlack(slackText: string): string {
   let s = slackText
   s = s.replace(/<@([UW][A-Z0-9]+)\|([^>]+)>/g, '@$2')
-  s = s.replace(/<@([UW][A-Z0-9]+)>/g, '@用户')
-  s = s.replace(/<#([C][A-Z0-9]+)\|([^>]*)>/g, (_m, _id, name) => (name ? `#${name}` : '#频道'))
+  s = s.replace(/<@([UW][A-Z0-9]+)>/g, '@user')
+  s = s.replace(/<#([C][A-Z0-9]+)\|([^>]*)>/g, (_m, _id, name) => (name ? `#${name}` : '#channel'))
   s = s.replace(/<!(here|channel|everyone)(\|[^>]*)?>/g, '@$1')
-  s = s.replace(/<!subteam\^[A-Z0-9]+(\|([^>]+))?>/g, (_m, _g, name) => (name ? name : '@群组'))
+  s = s.replace(/<!subteam\^[A-Z0-9]+(\|([^>]+))?>/g, (_m, _g, name) => (name ? name : '@group'))
   s = s.replace(/<!date\^[^|>]+\|([^>]+)>/g, '$1')
   s = s.replace(/<(https?:\/\/|mailto:)[^|>]+\|([^>]+)>/g, '$2')
   s = s.replace(/<((?:https?:\/\/|mailto:)[^>]+)>/g, '$1')

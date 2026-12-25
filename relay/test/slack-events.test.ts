@@ -77,10 +77,10 @@ describe('routeSlackEvent: bot-DM model', () => {
   it('shows a short placeholder for file shares', () => {
     expect(routeSlackEvent(env({ subtype: 'file_share', user: KID_BOT_USER, text: '', files: [{ name: 'homework.pdf' }], ts: '1.6' }), KID)).toMatchObject({
       kind: 'kid-message',
-      message: { kind: 'file', text: '[文件: homework.pdf]' },
+      message: { kind: 'file', text: '[文件/File: homework.pdf]' },
     })
     expect(routeSlackEvent(env({ subtype: 'file_share', user: KID_BOT_USER, text: '看这个', files: [{}], ts: '1.7' }), KID)).toMatchObject({
-      message: { text: '看这个\n[文件]' },
+      message: { text: '看这个\n[文件/File]' },
     })
   })
 

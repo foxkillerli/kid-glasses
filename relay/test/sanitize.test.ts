@@ -22,7 +22,7 @@ describe('toSlack (glasses -> Slack)', () => {
 describe('fromSlack (Slack -> lens)', () => {
   it('turns Slack markup into plain lens text', () => {
     expect(fromSlack('Hi <@U123|fox>, see <https://example.com|the link> or <https://x.y/z>')).toBe('Hi @fox, see the link or https://x.y/z')
-    expect(fromSlack('<@U123ABC> <!here> <#C123|general>')).toBe('@用户 @here #general')
+    expect(fromSlack('<@U123ABC> <!here> <#C123|general>')).toBe('@user @here #general')
     expect(fromSlack('*粗体* and _italic_ and ~gone~ and `code`')).toBe('粗体 and italic and gone and code')
     expect(fromSlack('snake_case_name stays')).toBe('snake_case_name stays')
     expect(fromSlack('a &lt;b&gt; &amp; c')).toBe('a <b> & c')

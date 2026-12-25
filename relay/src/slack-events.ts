@@ -56,7 +56,7 @@ function attachmentText(m: Obj): string {
 function filePlaceholder(m: Obj): string {
   const files = Array.isArray(m.files) ? (m.files as Obj[]) : []
   const names = files.map(f => str(f.name) ?? str(f.title)).filter((n): n is string => !!n)
-  return names.length ? `[文件: ${names.join(', ')}]` : '[文件]'
+  return names.length ? `[文件/File: ${names.join(', ')}]` : '[文件/File]'
 }
 
 export function effectiveText(m: Obj): string {
@@ -64,8 +64,8 @@ export function effectiveText(m: Obj): string {
 }
 
 const PAIR_DECORATION = /[`*_~\u200b-\u200d\ufeff]/g
-export const PAIR_CONFIRM_RE = /^\s*配对[\s:：]*(\d{6})[\s。.]*$/
-export const PAIR_REVOKE_RE = /^\s*撤销配对[\s。.]*$/
+export const PAIR_CONFIRM_RE = /^\s*(?:配对|pair)[\s:：]*(\d{6})[\s。.]*$/i
+export const PAIR_REVOKE_RE = /^\s*(?:撤销配对|unpair)[\s。.]*$/i
 
 function pairCommand(b: Obj, e: Obj): SlackRoute | null {
   const text = typeof e.text === 'string' ? e.text.replace(PAIR_DECORATION, '') : ''
