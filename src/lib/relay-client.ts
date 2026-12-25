@@ -390,8 +390,8 @@ export class RelayClient {
           return
         }
         const cid = typeof m.cid === 'string' ? m.cid : undefined
-        if (cid) this.failOutbox(cid, String(m.code))
-        this.deps.events.error?.(String(m.code), String(m.message), cid)
+        const expired = !!cid && this.failOutbox(cid, String(m.code))
+        this.deps.events.error?.(expired ? 'outbox-expired' : String(m.code), String(m.message), cid)
         return
       }
       case 'turn.pending':
@@ -460,18 +460,20 @@ export class RelayClient {
     if (this.outbox.length !== before) void this.persistOutbox()
   }
 
-  private failOutbox(cid: string, code: string): void {
+  private failOutbox(cid: string, code: string): boolean {
     const e = this.outbox.find(x => x.cid === cid)
-    if (!e) return
+    if (!e) return false
     e.tries++
     const permanent = code === 'empty-text' || code === 'SlackConfigError' || code === 'ChannelNotAllowedError'
-    if (permanent || e.tries >= this.t.maxSendTries) {
+    const expired = !permanent && this.deps.now() - e.at >= this.t.outboxTtlMs
+    if (permanent || expired) {
       this.outbox = this.outbox.filter(x => x !== e)
       void this.persistOutbox()
-      return
+      return expired
     }
     void this.persistOutbox()
     this.scheduleResend(cid, e.tries)
+    return false
   }
 
   private adoptPending(cid: string, text: string): void {

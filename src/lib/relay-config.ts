@@ -29,7 +29,6 @@ export const RELAY_TIMING = {
   backoffMaxMs: 30_000,
   outboxTtlMs: 12 * 60 * 60 * 1000,
   outboxMax: 20,
-  maxSendTries: 4,
   pairPollMs: 2_500,
   connectTimeoutMs: 10_000,
   probeMs: 5_000,

@@ -189,21 +189,47 @@ describe('RelayClient outbox: unacknowledged says are resent with the same cid',
     expect(client.pending).toEqual([])
   })
 
-  it('errors for a cid count as tries; after 4 the turn is dropped', async () => {
+  it('a long Slack outage keeps the turn and keeps resending it, at most 5 min apart, until it posts', async () => {
+    const { client, last, online, timers } = setup()
+    await client.init()
+    client.start()
+    await online()
+    const cid = (await client.say('a')) as string
+    const says = () => last().json().filter(m => m.t === 'say' && m.cid === cid).length
+    for (let i = 1; i <= 12; i++) {
+      last().frame({ t: 'error', code: 'slack-unreachable', message: 'x', cid })
+      expect(client.pending).toHaveLength(1)
+      for (let k = 0; k < 15; k++) {
+        timers.advance(20_000)
+        last().frame({ t: 'pong' })
+      }
+      expect(says()).toBe(i + 1)
+    }
+    last().frame({ t: 'posted', seq: 1, text: 'a', cid })
+    expect(client.pending).toEqual([])
+  })
+
+  it('a turn that still fails after 12 h is dropped and reported as expired, not as pending', async () => {
     const { client, last, online, timers, errors } = setup()
     await client.init()
     client.start()
+    await online()
     const cid = (await client.say('a')) as string
-    for (let i = 0; i < 4; i++) {
-      await online()
-      last().frame({ t: 'error', code: 'SlackApiError', message: 'x', cid })
-      if (i < 3) {
-        last().drop()
-        timers.advance(timers.pendingDelays()[0])
-      }
-    }
+    timers.now += 12 * 60 * 60 * 1000
+    last().frame({ t: 'error', code: 'slack-unreachable', message: 'x', cid })
     expect(client.pending).toEqual([])
-    expect(errors).toEqual(Array(4).fill(`SlackApiError:${cid}`))
+    expect(errors).toEqual([`outbox-expired:${cid}`])
+  })
+
+  it('a permanent refusal drops the turn at once', async () => {
+    const { client, last, online, errors } = setup()
+    await client.init()
+    client.start()
+    await online()
+    const cid = (await client.say('a')) as string
+    last().frame({ t: 'error', code: 'SlackConfigError', message: 'x', cid })
+    expect(client.pending).toEqual([])
+    expect(errors).toEqual([`SlackConfigError:${cid}`])
   })
 })
 

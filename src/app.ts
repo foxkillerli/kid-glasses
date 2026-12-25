@@ -187,6 +187,7 @@ const ERROR_TEXT: Record<string, string> = {
   'kid-webhook-failed': '已发到 Slack，但没叫醒 KK',
   'slack-unreachable': 'Slack 连不上，稍后自动重发',
   SlackApiError: 'Slack 拒绝了这条，稍后重发',
+  'outbox-expired': '12 小时都没发出去，已放弃这句',
   SlackConfigError: 'relay 的 Slack 配置有问题',
   ChannelNotAllowedError: 'relay 的频道配置有问题',
   'empty-text': '内容是空的，没发',
