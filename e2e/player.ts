@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, vi } from 'vitest'
 import { evenHubEventFromJson, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { RELAY_TIMING } from '../src/lib/relay-config'
+import type { UiLang } from '../src/lib/i18n'
 import type { WsLike } from '../src/lib/relay-client'
 import { MemoryStore } from '../src/lib/store'
 import { EV, Page, fakeBridge, type AppView } from '../tests/app-harness'
@@ -37,12 +38,13 @@ export async function until<T>(what: string, f: () => T, ms = 8_000): Promise<No
   }
 }
 
-export async function glasses(world: World, store = new MemoryStore()) {
+export async function glasses(world: World, store = new MemoryStore(), uiLang: UiLang = 'zh') {
   const { App } = await import('../src/app')
   const { bridge } = fakeBridge()
   let ws!: WebSocket
   const app = new App(bridge as unknown as EvenAppBridge, { render() {} }, null, {
     relayOrigin: world.origin,
+    uiLang,
     store,
     voiceTailMs: 20,
     ws: (u, p) => {

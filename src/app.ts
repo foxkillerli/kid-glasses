@@ -17,8 +17,9 @@ import { SCREEN_W, SCREEN_H } from './lib/limits'
 import { RelayClient, newCid, type RelayState, type WsFactory, type WsLike } from './lib/relay-client'
 import { PairingClient } from './lib/pairing-client'
 import { Conversation, oneLine } from './lib/conversation'
+import { STRINGS, type Strings, type UiLang } from './lib/i18n'
 import { BridgeStore, type AsyncStore } from './lib/store'
-import { ASR_LANG_LABEL, ASR_LANG_SHORT, nextAsrLang, parseAsrLang, type AsrLang } from './lib/asr-lang'
+import { nextAsrLang, parseAsrLang, type AsrLang } from './lib/asr-lang'
 import { RELAY_TIMING, STORE_KEYS, relayWsUrl } from './lib/relay-config'
 export const APP_NAME = 'Grok Connector'
 const HEARTBEAT_MS = 1000
@@ -47,11 +48,7 @@ type Screen =
   | { kind: 'kid' }
   | { kind: 'menu'; cursor: number }
 
-const MENU: Array<{ label: string; action: 'kid' | 'lang' | 'session' }> = [
-  { label: 'KK', action: 'kid' },
-  { label: '语言', action: 'lang' },
-  { label: '新对话（Slack 新话题）', action: 'session' },
-]
+const MENU = ['kid', 'asr', 'ui', 'session'] as const
 
 interface BootInfo {
   boot: number
@@ -70,6 +67,8 @@ export interface AppOptions {
   ws?: WsFactory
   fetch?: (url: string, init: RequestInit) => Promise<Response>
   store?: AsyncStore
+  uiLang?: UiLang
+  onUiLang?: (lang: UiLang) => void
   voiceTailMs?: number
   micCloseWaitMs?: number
   liveWaitMs?: number
@@ -80,31 +79,6 @@ const VOICE_TAIL_MS = 250
 const MIC_CLOSE_WAIT_MS = 1_000
 const LIVE_WAIT_MS = 15_000
 const FLASH_MS = 12_000
-
-const ERROR_TEXT: Record<string, string> = {
-  'asr-interrupted': '语音中断，这句没发出去',
-  'asr-empty': '没听清，这句没发出去',
-  'asr-connect-failed': '转写服务连不上，这句没发出去',
-  'asr-not-configured': 'relay 没配转写服务',
-  'kid-webhook-failed': '已发到 Slack，但没叫醒 KK',
-  'slack-unreachable': 'Slack 连不上，稍后自动重发',
-  SlackApiError: 'Slack 拒绝了这条，稍后重发',
-  'outbox-expired': '12 小时都没发出去，已放弃这句',
-  SlackConfigError: 'relay 的 Slack 配置有问题',
-  ChannelNotAllowedError: 'relay 的频道配置有问题',
-  'empty-text': '内容是空的，没发',
-  'asr-busy': '另一副眼镜正在说话',
-  'asr-rejected': '转写服务拒绝了（密钥或额度），这句没发出去',
-  'asr-no-audio': '眼镜的声音断了，这句没发出去',
-}
-
-const STATE_TEXT: Record<RelayState, string> = {
-  starting: '启动中',
-  'need-pair': '未配对',
-  connecting: '连接中',
-  online: '在线',
-  offline: '离线',
-}
 
 interface VoiceState {
   active: boolean
@@ -124,12 +98,14 @@ export class App {
   private screen: Screen = { kind: 'kid' }
   private readonly relay: RelayClient
   private readonly pairing: PairingClient
-  private readonly conv = new Conversation()
+  private readonly conv: Conversation
   private liveCid: string | null = null
   private relayDetail = ''
   private flash: { text: string; until: number } | null = null
   private readonly voice: VoiceState = { active: false, mode: 'tap', cid: null, startedAt: 0, frames: 0, dropped: 0, lastLongEndAt: 0, tailing: false }
   private asrLang: AsrLang = 'auto'
+  private uiLang: UiLang
+  private readonly onUiLang: (lang: UiLang) => void
   private readonly store: AsyncStore
   private readonly voiceTailMs: number
   private readonly micCloseWaitMs: number
@@ -167,6 +143,9 @@ export class App {
     const store = opts.store ?? new BridgeStore(this.bridge as unknown as Partial<import('./lib/store').BridgeStorage>, storage)
     this.store = store
     this.origin = opts.relayOrigin ?? null
+    this.uiLang = opts.uiLang ?? 'en'
+    this.onUiLang = opts.onUiLang ?? (() => {})
+    this.conv = new Conversation({ strings: () => this.t })
     this.voiceTailMs = opts.voiceTailMs ?? VOICE_TAIL_MS
     this.micCloseWaitMs = opts.micCloseWaitMs ?? MIC_CLOSE_WAIT_MS
     this.liveWaitLimitMs = opts.liveWaitMs ?? LIVE_WAIT_MS
@@ -204,7 +183,7 @@ export class App {
           this.note(`relay error ${code}${cid ? ' cid' : ''}`)
           if (cid && cid === this.voice.cid && this.voice.active) void this.stopVoice('relay-error', false)
           if (cid && cid === this.liveCid) this.clearLive()
-          this.showFlash(ERROR_TEXT[code] ?? `出错了：${code}`)
+          this.showFlash(this.t.errors[code] ?? this.t.unknownError(code))
         },
         asr: (kind, text, cid) => {
           if (cid !== this.liveCid) return
@@ -251,6 +230,10 @@ export class App {
     return { boot, bootAt: Date.now(), prevLastTickAt, prevBoot }
   }
 
+  private get t(): Strings {
+    return STRINGS[this.uiLang]
+  }
+
   note(message: string): void {
     const e = this.log.add(Date.now(), this.bootInfo.boot, message)
     console.log(`[kg] ${hhmmss(e.t)} b${e.b} ${e.m}`)
@@ -280,12 +263,12 @@ export class App {
     this.note(`relay ${st}${detail ? ` (${detail})` : ''}`)
     if (st !== 'online' && this.voice.active) {
       void this.stopVoice('offline', false)
-      this.showFlash('连接断了，这句没发出去')
+      this.showFlash(this.t.connectionLost)
     }
     if (st !== 'online' && this.voice.tailing) {
       this.voice.tailing = false
       this.clearLive()
-      this.showFlash('连接断了，这句没发出去')
+      this.showFlash(this.t.connectionLost)
     }
     if (st === 'need-pair') void this.pairing.begin()
     else this.pairing.cancel()
@@ -383,70 +366,69 @@ export class App {
 
   private statusLine(): string {
     if (this.screen.kind === 'kid') return this.kidStatus()
-    return `${APP_NAME} · Menu · ${hhmm(Date.now())}`
+    return `${APP_NAME} · ${this.t.menuTitle} · ${hhmm(Date.now())}`
   }
 
   private kidStatus(): string {
     const st = this.relay.state
-    const parts = ['KK', this.origin ? STATE_TEXT[st] : '未设置']
-    if (st === 'offline') parts[1] = this.relayDetail.replace(/^.*retry in (\d+)s$/, '离线·$1秒后重连')
+    const parts = ['KK', this.origin ? this.t.state[st] : this.t.notSet]
+    if (st === 'offline') parts[1] = this.t.retryIn(this.relayDetail.replace(/^.*retry in (\d+)s$/, '$1'))
     const pending = this.relay.pending
     if (pending.length) {
       const retrying = st === 'online' && pending.some(e => e.tries > 0)
-      parts.push(`${retrying ? '重发' : '待发'}${pending.length}`)
+      parts.push(retrying ? this.t.resending(pending.length) : this.t.waiting(pending.length))
     }
-    if (ASR_LANG_SHORT[this.asrLang]) parts.push(ASR_LANG_SHORT[this.asrLang])
-    if (this.voice.active) parts.push(`● 录音 ${Math.floor((Date.now() - this.voice.startedAt) / 1000)}s`)
+    const short = this.t.asrShort[this.asrLang]
+    if (short) parts.push(short)
+    if (this.voice.active) parts.push(this.t.recording(Math.floor((Date.now() - this.voice.startedAt) / 1000)))
     parts.push(hhmm(Date.now()))
     return parts.join(' · ')
   }
 
   private setupBody(): string {
-    return ['还没有填写 relay 地址。', '', '请在手机上的 Even App 里打开', 'Grok Connector 页面，', '填好你自己的 relay 地址并保存。'].join('\n')
+    return this.t.setup.join('\n')
   }
 
   private kidBody(): string {
     if (!this.origin) return this.setupBody()
     if (this.relay.state === 'need-pair') return this.pairBody()
     const v = this.conv.view()
-    if (!v.pages) return ['按住说话，松开就发给 KK。', 'KK 的回复会显示在这里。', '', '上下滑动翻页，双击回菜单。', `识别语言：${ASR_LANG_LABEL[this.asrLang]}（菜单里切换）`].join('\n')
+    if (!v.pages) return this.t.welcome(this.t.asr[this.asrLang]).join('\n')
     return v.body
+  }
+
+  private canRestartPairing(): boolean {
+    return ['expired', 'error'].includes(this.pairing.view.phase)
   }
 
   private pairBody(): string {
     const p = this.pairing.view
+    const detail = this.t.pairDetail[p.detail] ?? p.detail
     switch (p.phase) {
       case 'waiting': {
         const left = Math.max(0, Math.floor((p.expiresAt - Date.now()) / 1000))
-        return [
-          `配对码：${p.code}`,
-          '',
-          '请在 Slack 里，和 KK 的私信中',
-          `亲手输入并发送：配对 ${p.code}`,
-          '',
-          `剩余 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}${p.detail ? `  ${p.detail}` : ''}`,
-        ].join('\n')
+        return this.t.pairCode(p.code as string, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, detail).join('\n')
       }
       case 'expired':
-        return ['配对码已过期。', '', '单击重新获取配对码。'].join('\n')
+        return this.t.pairExpired.join('\n')
       case 'error':
-        return ['拿不到配对码：', p.detail, '', '单击重试。'].join('\n')
+        return this.t.pairError(detail).join('\n')
       default:
-        return '正在获取配对码…'
+        return this.t.pairStarting
     }
   }
 
   private kidHint(): string {
     const now = Date.now()
-    if (!this.origin) return '在手机上设置  双击：菜单'
-    if (this.voice.active) return '● 正在听… 松开或单击发送'
+    if (!this.origin) return this.t.hintSetup
+    if (this.voice.active) return this.t.hintListening
     if (this.flash && this.flash.until > now) return oneLine(`!! ${this.flash.text}`)
-    if (this.relay.state === 'need-pair') return '单击：重新获取  双击：菜单'
+    if (this.relay.state === 'need-pair') return this.canRestartPairing() ? this.t.hintPair : this.t.hintPairWaiting
     const v = this.conv.view()
     const page = v.pages > 1 ? ` ${v.page}/${v.pages}` : ''
-    if (this.liveCid) return `… 正在转写${page}`
-    if (v.pages > 1 && v.page < v.pages) return `↓ 下面还有 下滑查看${page}`
-    return `按住说话 滑动翻页 双击菜单${page}`
+    if (this.liveCid) return `${this.t.hintTranscribing}${page}`
+    if (v.pages > 1 && v.page < v.pages) return `${this.t.hintMore}${page}`
+    return `${this.t.hintReady}${page}`
   }
 
   private layout(): Layout {
@@ -476,7 +458,7 @@ export class App {
       case 'kid':
         return this.kidHint()
       case 'menu':
-        return 'swipe: move  tap: open  2tap: exit'
+        return this.t.hintMenu
     }
   }
 
@@ -487,8 +469,8 @@ export class App {
         return this.kidBody()
       case 'menu':
         return [
-          '菜单',
-          ...MENU.map((m, i) => `${i === s.cursor ? '>' : ' '} ${i + 1}. ${m.action === 'lang' ? `语言：${ASR_LANG_LABEL[this.asrLang]}（单击切换）` : m.label}`),
+          this.t.menuTitle,
+          ...['KK', this.t.menuAsr(this.t.asr[this.asrLang]), this.t.menuUi, this.t.menuNew].map((m, i) => `${i === s.cursor ? '>' : ' '} ${i + 1}. ${m}`),
           `boot #${this.bootInfo.boot}  last: ${this.lastGesture}`,
         ].join('\n')
     }
@@ -530,7 +512,7 @@ export class App {
   private onVoiceTick(): void {
     if (this.voice.active && Date.now() - this.voice.startedAt > VOICE_MAX_MS) {
       void this.stopVoice('max-length', true)
-      this.showFlash('说满 60 秒，已自动发送')
+      this.showFlash(this.t.maxLength)
     }
     if (this.voice.active && this.screen.kind === 'kid') this.render()
     if (this.conv.revealing && this.conv.tick() && this.screen.kind === 'kid') this.render()
@@ -547,7 +529,7 @@ export class App {
       this.note('live transcript wait expired')
       this.liveWaitedMs = 0
       this.clearLive()
-      this.showFlash('转写超时，这句可能没发出去，请看 Slack')
+      this.showFlash(this.t.transcribeTimeout)
     }
   }
 
@@ -593,7 +575,7 @@ export class App {
     if (!this.relay.audioFrame(pcm)) {
       if (this.voice.active) {
         void this.stopVoice('send-failed', false)
-        this.showFlash('连接断了，这句没发出去')
+        this.showFlash(this.t.connectionLost)
       }
       return
     }
@@ -638,8 +620,9 @@ export class App {
         else if (g === 'up') s.cursor = (s.cursor + MENU.length - 1) % MENU.length
         else if (g === 'click') {
           const item = MENU[s.cursor]
-          if (item.action === 'lang') this.cycleAsrLang()
-          else if (item.action === 'session') this.startNewSession()
+          if (item === 'asr') this.cycleAsrLang()
+          else if (item === 'ui') this.toggleUiLang()
+          else if (item === 'session') this.startNewSession()
           else this.screen = { kind: 'kid' }
         }
         break
@@ -651,8 +634,7 @@ export class App {
     const v = this.voice
     if (!this.origin) return
     if (this.relay.state === 'need-pair') {
-      const ph = this.pairing.view.phase
-      if (g === 'click' && (ph === 'expired' || ph === 'error')) void this.pairing.restart()
+      if (g === 'click' && this.canRestartPairing()) void this.pairing.restart()
       return
     }
     if (this.conv.revealing && (g === 'click' || g === 'up' || g === 'down')) {
@@ -676,15 +658,22 @@ export class App {
   private startNewSession(): void {
     this.screen = { kind: 'kid' }
     if (this.relay.state !== 'online') {
-      this.showFlash(`现在${STATE_TEXT[this.relay.state]}，等连上再开新对话`)
+      this.showFlash(this.t.noNewSession(this.t.state[this.relay.state]))
       return
     }
     if (!this.relay.newSession()) {
-      this.showFlash('没发出去，等连上再开新对话')
+      this.showFlash(this.t.newSessionFailed)
       return
     }
     this.note('session.new sent')
-    this.showFlash('已开始新对话（Slack 新话题）')
+    this.showFlash(this.t.newSession)
+  }
+
+  private toggleUiLang(): void {
+    this.uiLang = this.uiLang === 'en' ? 'zh' : 'en'
+    this.note(`ui lang ${this.uiLang}`)
+    this.onUiLang(this.uiLang)
+    void this.store.set(STORE_KEYS.uiLang, this.uiLang).catch(() => this.note('ui lang save failed'))
   }
 
   private cycleAsrLang(): void {
@@ -697,12 +686,12 @@ export class App {
     const v = this.voice
     if (v.active || v.tailing) return
     if (this.relay.state !== 'online') {
-      this.showFlash(`现在${STATE_TEXT[this.relay.state]}，不能说话`)
+      this.showFlash(this.t.cannotTalk(this.t.state[this.relay.state]))
       return
     }
     const cid = this.relay.audioStart(this.asrLang)
     if (!cid) {
-      this.showFlash('连不上 relay，不能说话')
+      this.showFlash(this.t.relayUnreachable)
       return
     }
     Object.assign(v, { active: true, mode, cid, startedAt: Date.now(), frames: 0, dropped: 0 })
@@ -720,7 +709,7 @@ export class App {
     this.note(`voice start ${mode} src=glasses audioControl -> ${String(r)}`)
     if (r !== true && v.active && v.cid === cid) {
       await this.stopVoice('mic-failed', false)
-      this.showFlash('眼镜麦克风没打开')
+      this.showFlash(this.t.micFailed)
     }
   }
 
@@ -748,7 +737,7 @@ export class App {
     this.note(`voice stop ${reason} frames=${v.frames} dropped=${v.dropped} ${((Date.now() - v.startedAt) / 1000).toFixed(1)}s audioControl -> ${String(r)}`)
     if (userEnded && v.frames === 0) {
       this.clearLive()
-      this.showFlash('没收到眼镜的声音，这句没发出去')
+      this.showFlash(this.t.noAudio)
     }
     this.render()
   }

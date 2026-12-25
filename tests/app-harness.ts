@@ -77,6 +77,7 @@ export async function bootApp(o: HarnessOptions = {}) {
   const sockets: FakeWs[] = []
   const app = new App(bridge as unknown as EvenAppBridge, { render() {} }, o.kv ?? null, {
     relayOrigin: ORIGIN,
+    uiLang: 'zh',
     store,
     fetch: vi.fn(async () => Response.json({})),
     ws: (url, protocols) => {

@@ -56,7 +56,8 @@ describe('App voice path end to end (fake bridge, real SDK event parsing)', () =
     const store = new MemoryStore()
     store.map.set(STORE_KEYS.token, 'kgd_saved')
     const ws = new FakeWs('', [])
-    const app = new App(bridge, { render() {} }, null, { relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev', store, ws: () => ws, voiceTailMs: 0 })
+    const app = new App(bridge, { render() {} }, null, { relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh', store, ws: () => ws, voiceTailMs: 0 })
     const send = (ev: Record<string, unknown>) => (app as unknown as { onEvent(e: unknown): void }).onEvent(ev)
     await app.start()
     ws.open()

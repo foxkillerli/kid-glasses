@@ -3,7 +3,8 @@
 An open-source **Even Realities G2** smart-glasses plugin for Even Hub. Hold the temple touchpad to speak into the glasses microphone, stream live speech-to-text through **Deepgram**, send the message into a **Slack DM** with your AI assistant bot, and read replies paginated cleanly on the 576×288 lens display.
 
 - **Glasses-mic-only capture:** requests `AudioInputSource.Glasses` exclusively and drops any frame not labelled from the glasses mic (enforced by static and runtime tests).
-- **Live partial transcripts & letter-by-letter reply reveal:** see `你说：…` / live speech as you talk, then read assistant replies across auto-wrapped lens pages with swipe navigation.
+- **Live partial transcripts & letter-by-letter reply reveal:** see `You: …` with your words as you talk, then read assistant replies across auto-wrapped lens pages with swipe navigation.
+- **English and Chinese interface:** follows the phone language; switch it from the lens menu.
 - **Zero secrets in the plugin:** all Slack, Deepgram, and webhook credentials live in a self-hosted **relay server** — never inside the `.ehpk` bundle or client code.
 
 ## Screenshots
@@ -28,7 +29,7 @@ flowchart LR
     SLACK -- "Events API (message.im)" --> RELAY
 ```
 
-1. **Pairing:** On first launch without a token, the plugin requests a 6-digit code (`POST /pair/start`) and shows it on the lens. Typing `配对 <code>` in your Slack DM with the bot mints a per-device token (`kgd_…`) stored only in the phone's Even bridge storage.
+1. **Pairing:** On first launch without a token, the plugin requests a 6-digit code (`POST /pair/start`) and shows it on the lens. Typing `pair <code>` (or `配对 <code>`) in your Slack DM with the bot mints a per-device token (`kgd_…`) stored only in the phone's Even bridge storage.
 2. **Outbound voice turn:** Holding/tapping the temple streams 16 kHz mono PCM from the glasses mic over `wss://<your-relay>/device` to the relay, which opens a Deepgram streaming session, pushes `asr.partial` updates back to the lens, and posts the finalized transcript to your designated Slack DM (`KID_DM_CHANNEL_ID`). If your bot integration requires a direct trigger, the relay also sends an HMAC-signed `POST` to `KID_WEBHOOK_URL`.
 3. **Inbound replies:** Slack delivers `message.im` events to `POST /slack/events`. The relay verifies Slack's HMAC signature, filters strictly to `KID_DM_CHANNEL_ID` (and optional bot allowlist), sanitizes Slack markup for the lens, and pushes `msg` frames over the WebSocket.
 4. **Offline / transient recovery:** Pending voice transcripts and thread cursors survive WebView background reloads and transient Slack failures via an outbox with idempotent `cid` deduplication.
@@ -151,7 +152,7 @@ This builds `dist/` and packs `grok-connector.ehpk` using `@evenrealities/evenhu
    - Click the build's `Private` tag → **Beta** → **Promote to Beta**.
    - In the Even Realities phone app: **Me → Beta tester → Install**.
 4. **Relay address:** Open **Grok Connector** in the Even Realities phone app, enter your relay address (`….workers.dev`) and save.
-5. **First-run pairing:** Open **Grok Connector** on your glasses. A 6-digit pairing code appears on the lens; type `配对 <code>` in your Slack DM with the bot to pair.
+5. **First-run pairing:** Open **Grok Connector** on your glasses. A 6-digit pairing code appears on the lens; type `pair <code>` (or `配对 <code>`) in your Slack DM with the bot to pair.
 
 For fast local iteration without packaging, use `npm run simulate` with `@evenrealities/evenhub-simulator`.
 

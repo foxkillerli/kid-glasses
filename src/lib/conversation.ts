@@ -1,10 +1,11 @@
 import { LENS_TEXT, fitsLensLine, wrapForLens } from './lens-text'
 import { paginateLines } from './paginate'
 import { PROGRESSIVE_KID_REVEAL, READING_SPEED, charsShownAfter, type ReadingSpeed } from './kid-reveal'
+import { STRINGS, type Strings } from './i18n'
 import type { OutboxEntry, RelayItem } from './relay-client'
 
 export const KEEP_ITEMS = 40
-export const PREFIX = { kid: 'KK：', glasses: '我：', fast: '快答：', pending: '我（待发）：', live: '你说：' } as const
+const EDITED_MARK = '（已修改）'
 
 export function oneLine(s: string): string {
   const flat = s.replace(/\s+/g, ' ').trim()
@@ -25,6 +26,7 @@ export interface ConversationOptions {
   progressiveReveal?: boolean
   speed?: ReadingSpeed
   now?: () => number
+  strings?: () => Strings
 }
 
 interface Reveal {
@@ -43,12 +45,14 @@ export class Conversation {
   private readonly progressive: boolean
   private readonly speed: ReadingSpeed
   private readonly now: () => number
+  private readonly strings: () => Strings
 
   constructor(o: ConversationOptions = {}) {
     this.bodyLines = o.bodyLines ?? LENS_TEXT.bodyLines
     this.progressive = o.progressiveReveal ?? PROGRESSIVE_KID_REVEAL
     this.speed = o.speed ?? READING_SPEED
     this.now = o.now ?? (() => Date.now())
+    this.strings = o.strings ?? (() => STRINGS.zh)
   }
 
   get revealing(): boolean {
@@ -140,17 +144,18 @@ export class Conversation {
   private blocks(): Block[] {
     const out: Block[] = []
     const r = this.reveal
+    const { prefix, edited } = this.strings()
     for (const i of [...this.items.values()].sort((a, b) => a.seq - b.seq)) {
       if (i.from === 'glasses') {
-        out.push({ key: `s${i.seq}`, lines: [oneLine(PREFIX.glasses + i.text)] })
+        out.push({ key: `s${i.seq}`, lines: [oneLine(prefix.glasses + i.text)] })
         continue
       }
-      let text = i.text
+      let text = i.edited ? i.text.replace(EDITED_MARK, edited) : i.text
       if (r && r.seq === i.seq) text = Array.from(text).slice(0, charsShownAfter(text, this.now() - r.startedAt, this.speed)).join('')
-      out.push({ key: `s${i.seq}`, lines: wrapForLens((i.from === 'kid' ? PREFIX.kid : PREFIX.fast) + text) })
+      out.push({ key: `s${i.seq}`, lines: wrapForLens((i.from === 'kid' ? prefix.kid : prefix.fast) + text) })
     }
-    for (const e of this.pendingEntries) out.push({ key: `c${e.cid}`, lines: [oneLine(PREFIX.pending + e.text)] })
-    if (this.liveText) out.push({ key: 'live', lines: wrapForLens(PREFIX.live + this.liveText) })
+    for (const e of this.pendingEntries) out.push({ key: `c${e.cid}`, lines: [oneLine(prefix.pending + e.text)] })
+    if (this.liveText) out.push({ key: 'live', lines: wrapForLens(prefix.live + this.liveText) })
     return out
   }
 

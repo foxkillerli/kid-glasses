@@ -113,11 +113,11 @@ export class PairingClient {
     try {
       res = await this.post('/pair/start', '')
     } catch {
-      this.set({ phase: 'error', detail: '网络不通' })
+      this.set({ phase: 'error', detail: 'network' })
       return
     }
     if (res.status === 429) {
-      this.set({ phase: 'error', detail: '请求太频繁，稍后单击重试' })
+      this.set({ phase: 'error', detail: 'busy' })
       return
     }
     if (!res.ok) {
@@ -126,7 +126,7 @@ export class PairingClient {
     }
     const body = res.body as Pending | null
     if (!body || typeof body.pairId !== 'string' || typeof body.code !== 'string') {
-      this.set({ phase: 'error', detail: 'relay 回复格式不对' })
+      this.set({ phase: 'error', detail: 'bad-reply' })
       return
     }
     this.pending = { pairId: body.pairId, code: body.code, expiresAt: Number(body.expiresAt) || this.deps.now() + 5 * 60_000 }
@@ -151,7 +151,7 @@ export class PairingClient {
     try {
       res = await this.post('/pair/poll', JSON.stringify({ pairId: p.pairId }))
     } catch {
-      this.set({ detail: '网络不通，正在重试' })
+      this.set({ detail: 'retrying' })
       return this.schedule(this.deps.pollMs * 2)
     }
     const body = res.body as { status?: string; token?: string } | null

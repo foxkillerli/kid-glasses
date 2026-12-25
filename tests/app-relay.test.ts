@@ -53,6 +53,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     let lastLayout: Layout | null = null
     const app = new App(bridge, { render: l => void (lastLayout = l ?? lastLayout) }, null, {
       relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh',
       store,
       fetch: fetchFn,
       ws: (url, protocols) => {
@@ -86,7 +87,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     expect(body()).toContain('按住说话，松开就发给 KK。')
     expect(body()).toContain('KK 的回复会显示在这里。')
     ui.screen = { kind: 'menu', cursor: 0 }
-    expect(body()).toMatch(/^菜单\n> 1\. KK\n  2\. 语言：.*\n  3\. 新对话（Slack 新话题）\nboot #/)
+    expect(body()).toMatch(/^菜单\n> 1\. KK\n  2\. 语言：.*\n  3\. 界面：中文.*\n  4\. 新对话（Slack 新话题）\nboot #/)
     expect(body()).toContain('> 1. KK')
     expect(body()).not.toContain('Kid')
     ui.screen = { kind: 'kid' }
@@ -165,6 +166,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
       relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -231,6 +233,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
       relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -289,6 +292,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
       relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -347,6 +351,7 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const sockets: FakeWs[] = []
     const app = new App(bridge, { render() {} }, null, {
       relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh',
       store,
       fetch: vi.fn(async () => Response.json({})),
       ws: (url, protocols) => {
@@ -364,9 +369,8 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     ws.frame({ t: 'auth.ok' })
     ws.frame({ t: 'replay.done', upTo: 0 })
     a.onEvent({ sysEvent: { eventType: 3 } })
-    a.onEvent({ textEvent: { eventType: 2 } })
-    a.onEvent({ textEvent: { eventType: 2 } })
-    expect(a.bodyText()).toContain('> 3. 新对话')
+    for (let i = 0; i < 3; i++) a.onEvent({ textEvent: { eventType: 2 } })
+    expect(a.bodyText()).toContain('> 4. 新对话')
     a.onEvent({ sysEvent: { eventType: 0 } })
     expect(ws.json().filter(m => m.t === 'session.new')).toHaveLength(1)
     expect(a.hintText()).toContain('已开始新对话')
@@ -409,7 +413,8 @@ describe('App M1 flow (fake bridge, fake relay)', () => {
     const store = new MemoryStore()
     store.map.set(STORE_KEYS.token, 'kgd_saved')
     const ws = new FakeWs('', [])
-    const app = new App(bridge, { render() {} }, null, { relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev', store, ws: () => ws, voiceTailMs: 0 })
+    const app = new App(bridge, { render() {} }, null, { relayOrigin: 'https://kid-glasses-relay.your-subdomain.workers.dev',
+      uiLang: 'zh', store, ws: () => ws, voiceTailMs: 0 })
     const a = app as unknown as { onEvent(e: unknown): void; conv: { revealing: boolean } }
     const tap = () => a.onEvent({ sysEvent: { eventType: 0 } })
     await app.start()

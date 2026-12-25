@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { STORE_KEYS, loadRelayOrigin, normalizeRelayOrigin, relayWsUrl, saveRelayOrigin } from '../src/lib/relay-config'
+import { STRINGS } from '../src/lib/i18n'
 import { bindRelayForm } from '../src/lib/relay-form'
 import { MemoryStore } from '../src/lib/store'
 
@@ -38,7 +39,7 @@ describe('relay form', () => {
     }
     const store = new MemoryStore()
     const reload = vi.fn()
-    bindRelayForm({ getElementById: (id: string) => els[id] as unknown as HTMLElement }, store, current, reload)
+    bindRelayForm({ getElementById: (id: string) => els[id] as unknown as HTMLElement }, store, current, reload, () => STRINGS.zh)
     const save = async (v: string) => {
       els['relay-origin'].value = v
       submit({ preventDefault() {} })
@@ -83,7 +84,7 @@ describe('first launch without a relay address', () => {
     } as unknown as EvenAppBridge
     const ws = vi.fn()
     const fetchFn = vi.fn()
-    const app = new App(bridge, { render() {} }, null, { store: new MemoryStore(), ws, fetch: fetchFn })
+    const app = new App(bridge, { render() {} }, null, { uiLang: 'zh', store: new MemoryStore(), ws, fetch: fetchFn })
     await app.start()
     const a = app as unknown as { bodyText(): string; onEvent(e: unknown): void }
     expect(a.bodyText()).toContain('还没有填写 relay 地址')

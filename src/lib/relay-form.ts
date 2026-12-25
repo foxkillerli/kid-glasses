@@ -1,29 +1,29 @@
+import type { Strings } from './i18n'
 import { normalizeRelayOrigin, saveRelayOrigin } from './relay-config'
 import type { AsyncStore } from './store'
 
-/** Wires the phone page's relay form. A changed address reloads the page, which starts the app on the new relay. */
-export function bindRelayForm(doc: Pick<Document, 'getElementById'>, store: AsyncStore, current: string | null, reload: () => void): void {
+export function bindRelayForm(doc: Pick<Document, 'getElementById'>, store: AsyncStore, current: string | null, reload: () => void, strings: () => Strings): () => void {
   const form = doc.getElementById('relay-form') as HTMLFormElement | null
   const input = doc.getElementById('relay-origin') as HTMLInputElement | null
   const status = doc.getElementById('relay-status')
-  if (!form || !input || !status) return
+  if (!form || !input || !status) return () => {}
+  let shown: keyof Strings['form'] = current ? 'saved' : 'notSet'
+  const show = (key: keyof Strings['form']) => {
+    shown = key
+    status.textContent = strings().form[key]
+  }
   input.value = current ?? ''
-  status.textContent = current ? '已保存 Saved' : '还没有设置 Not set'
+  show(shown)
   form.addEventListener('submit', ev => {
     ev.preventDefault()
     const origin = normalizeRelayOrigin(input.value)
-    if (!origin) {
-      status.textContent = '地址不对，要以 .workers.dev 结尾 The address must end in .workers.dev'
-      return
-    }
+    if (!origin) return show('invalid')
     if (origin === current) {
       input.value = origin
-      status.textContent = '已保存 Saved'
-      return
+      return show('saved')
     }
-    status.textContent = '正在保存 Saving'
-    saveRelayOrigin(store, origin).then(reload, () => {
-      status.textContent = '保存失败，请重试 Could not save, try again'
-    })
+    show('saving')
+    saveRelayOrigin(store, origin).then(reload, () => show('failed'))
   })
+  return () => show(shown)
 }

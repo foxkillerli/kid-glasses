@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Conversation } from '../src/lib/conversation'
 import { DisplayQueue, normalizeLayout, type Layout, type TextBox } from '../src/lib/display'
+import { STRINGS } from '../src/lib/i18n'
 import { wrapForLens } from '../src/lib/lens-text'
 import { checkFrameSource } from '../src/lib/mic-control'
 import { paginateLines } from '../src/lib/paginate'
@@ -129,7 +130,7 @@ describe('text and log edges', () => {
 
 describe('relay form and build origin', () => {
   it('does nothing on a page without the form, and says when saving fails', async () => {
-    expect(() => bindRelayForm({ getElementById: () => null }, new MemoryStore(), null, () => {})).not.toThrow()
+    expect(() => bindRelayForm({ getElementById: () => null }, new MemoryStore(), null, () => {}, () => STRINGS.zh)()).not.toThrow()
     let submit = (_e: { preventDefault(): void }) => {}
     const input = { value: 'a.b.workers.dev' }
     const status = { textContent: '' }
@@ -137,7 +138,7 @@ describe('relay form and build origin', () => {
     const els: Record<string, unknown> = { 'relay-form': form, 'relay-origin': input, 'relay-status': status }
     const store = { get: async () => null, set: async () => Promise.reject(new Error('full')), remove: async () => {} }
     const reload = vi.fn()
-    bindRelayForm({ getElementById: (id: string) => els[id] as HTMLElement }, store, null, reload)
+    bindRelayForm({ getElementById: (id: string) => els[id] as HTMLElement }, store, null, reload, () => STRINGS.zh)
     input.value = 'a.b.workers.dev'
     submit({ preventDefault() {} })
     await settle()
@@ -168,8 +169,8 @@ describe('PairingClient edges', () => {
 
   it.each([
     ['an http error', () => new Response('x', { status: 503 }), 'relay 503'],
-    ['a body that is not a pairing', () => new Response('not json'), 'relay 回复格式不对'],
-    ['a pairing without a code', () => Response.json({ pairId: 'x' }), 'relay 回复格式不对'],
+    ['a body that is not a pairing', () => new Response('not json'), 'bad-reply'],
+    ['a pairing without a code', () => Response.json({ pairId: 'x' }), 'bad-reply'],
   ])('%s on start is shown', async (_n, respond, detail) => {
     const { c } = setup(respond)
     await c.begin()

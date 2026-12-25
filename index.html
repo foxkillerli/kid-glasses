@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
@@ -37,13 +37,13 @@
     <main>
       <h1>Grok Connector</h1>
       <form id="relay-form">
-        <label for="relay-origin">你自己的 relay 地址 Your relay address</label>
+        <label id="relay-label" for="relay-origin">Your relay address</label>
         <input id="relay-origin" type="text" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="kid-glasses-relay.example.workers.dev" />
-        <button type="submit">保存 Save</button>
+        <button id="relay-save" type="submit">Save</button>
         <p id="relay-status" role="status"></p>
-        <p>部署方法 How to deploy: GitHub foxkillerli/kid-glasses</p>
+        <p id="relay-deploy">How to deploy: GitHub foxkillerli/kid-glasses</p>
       </form>
-      <h2>镜片画面 Lens mirror</h2>
+      <h2 id="mirror-title">Lens mirror</h2>
       <pre id="mirror">waiting for Even App bridge…</pre>
       <pre id="extra"></pre>
     </main>

@@ -87,14 +87,14 @@ describe('App voice failures', () => {
     const h = await bootApp({ online: false })
     await h.gesture('longStart')
     expect(h.a.hintText()).toBe('!! 现在连接中，不能说话')
-    h.a.screen = { kind: 'menu', cursor: 2 }
+    h.a.screen = { kind: 'menu', cursor: 3 }
     await h.gesture('click')
     expect(h.a.hintText()).toBe('!! 现在连接中，等连上再开新对话')
     await h.online()
     h.ws().readyState = 2
     await h.gesture('longStart')
     expect(h.a.hintText()).toBe('!! 连不上 relay，不能说话')
-    h.a.screen = { kind: 'menu', cursor: 2 }
+    h.a.screen = { kind: 'menu', cursor: 3 }
     await h.gesture('click')
     expect(h.a.hintText()).toBe('!! 没发出去，等连上再开新对话')
     h.ws().drop()
@@ -192,12 +192,12 @@ describe('App screens and gestures', () => {
     const h = await bootApp()
     await h.gesture('double')
     await h.gesture('up')
-    expect(h.a.bodyText()).toContain('> 3. 新对话')
+    expect(h.a.bodyText()).toContain('> 4. 新对话')
     await h.gesture('down')
     expect(h.a.bodyText()).toContain('> 1. KK')
     await h.gesture('longStart')
     expect(h.a.screen.kind).toBe('menu')
-    expect(h.a.statusLine()).toMatch(/^Grok Connector · Menu · /)
+    expect(h.a.statusLine()).toMatch(/^Grok Connector · 菜单 · /)
     await h.gesture('click')
     expect(h.a.screen.kind).toBe('kid')
     await h.gesture('double')

@@ -42,6 +42,7 @@ export const STORE_KEYS = {
   outbox: 'kg.relay.outbox',
   pairing: 'kg.relay.pairing',
   asrLang: 'kg.asr.lang',
+  uiLang: 'kg.ui.lang',
   origin: 'kg.relay.origin',
 } as const
 

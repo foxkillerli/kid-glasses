@@ -14,10 +14,11 @@ async function load(o: { localStorage: unknown; els?: boolean; origin?: string }
   vi.doMock('@evenrealities/even_hub_sdk', async real => ({ ...(await real<object>()), waitForEvenAppBridge: async () => bridge }))
   let submit = (_e: { preventDefault(): void }) => {}
   const els: Record<string, { textContent: string; value: string; addEventListener: unknown }> = {}
-  if (o.els !== false) for (const id of ['mirror', 'extra', 'relay-form', 'relay-origin', 'relay-status']) els[id] = { textContent: '', value: '', addEventListener: (_t: string, fn: typeof submit) => (submit = fn) }
+  if (o.els !== false) for (const id of ['mirror', 'extra', 'relay-form', 'relay-origin', 'relay-status', 'relay-save']) els[id] = { textContent: '', value: '', addEventListener: (_t: string, fn: typeof submit) => (submit = fn) }
   const reload = vi.fn()
   vi.stubGlobal('window', Object.assign(new Page(), { localStorage: o.localStorage, location: { reload } }))
-  vi.stubGlobal('document', Object.assign(new Page(), { getElementById: (id: string) => els[id] ?? null }))
+  vi.stubGlobal('navigator', { language: 'zh-CN' })
+  vi.stubGlobal('document', Object.assign(new Page(), { documentElement: { lang: '' }, getElementById: (id: string) => els[id] ?? null }))
   await import('../src/main')
   await settle()
   return { els, reload, save: () => submit({ preventDefault() {} }) }
@@ -30,6 +31,13 @@ describe('phone page entry', () => {
     expect(h.els.mirror.textContent).toContain('── body (576x224) ──\n还没有填写 relay 地址')
     expect(h.els.mirror.textContent).not.toContain('── cap')
     expect(h.els.extra.textContent).toContain('BOOT #1')
+    expect(h.els['relay-status'].textContent).toBe('还没有设置')
+    const app = (window as unknown as { kg: { screen: object; onEvent(e: unknown): void } }).kg
+    app.screen = { kind: 'menu', cursor: 2 }
+    app.onEvent({ sysEvent: { eventType: 0 } })
+    expect(document.documentElement.lang).toBe('en')
+    expect(h.els['relay-status'].textContent).toBe('Not set')
+    expect(h.els['relay-save'].textContent).toBe('Save')
     h.els['relay-origin'].value = 'my-relay.me.workers.dev'
     h.save()
     await settle()
