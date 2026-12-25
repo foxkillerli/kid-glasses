@@ -63,11 +63,12 @@ export function effectiveText(m: Obj): string {
   return str(m.text) ?? attachmentText(m)
 }
 
-export const PAIR_CONFIRM_RE = /^\s*配对\s*(\d{6})\s*$/
-export const PAIR_REVOKE_RE = /^\s*撤销配对\s*$/
+const PAIR_DECORATION = /[`*_~\u200b-\u200d\ufeff]/g
+export const PAIR_CONFIRM_RE = /^\s*配对[\s:：]*(\d{6})[\s。.]*$/
+export const PAIR_REVOKE_RE = /^\s*撤销配对[\s。.]*$/
 
 function pairCommand(b: Obj, e: Obj): SlackRoute | null {
-  const text = typeof e.text === 'string' ? e.text : ''
+  const text = typeof e.text === 'string' ? e.text.replace(PAIR_DECORATION, '') : ''
   const confirm = PAIR_CONFIRM_RE.exec(text)
   const revoke = PAIR_REVOKE_RE.test(text)
   if (!confirm && !revoke) return null

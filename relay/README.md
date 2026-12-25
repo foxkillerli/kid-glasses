@@ -226,6 +226,7 @@ The device token never passes through a chat and is not in the public bundle. A 
 2. The lens shows the code. the user types `配对 123456` by hand in the the user ↔ Kid DM.
 3. The router treats it as a confirmation only if **all** of these hold:
    - It is in `KID_DM_CHANNEL_ID`.
+   - The text is `配对` and the six digits. Slack formatting (backticks, `*`, `_`, `~`), a colon and a final full stop are ignored, so a pasted command works.
    - It has no `subtype`, `bot_id`, `app_id`, `bot_profile` or `hidden`. The relay's own user-token posts carry `app_id` / `bot_profile`, so they can never confirm.
    - The sender is the installing user from `authorizations`, if present.
 4. The hub then requires `user == auth.test user id` (the user).
