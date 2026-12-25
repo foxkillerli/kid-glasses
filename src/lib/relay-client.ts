@@ -360,7 +360,7 @@ export class RelayClient {
         }, FLUSH_FALLBACK_MS)
         return
       case 'msg':
-        this.acceptItems([m as unknown as RelayItem], this.stateValue === 'online' ? 'live' : 'replay')
+        this.acceptItems([m as unknown as RelayItem], this.catchingUp ? 'replay' : 'live')
         return
       case 'replay.done':
         this.catchingUp = false
