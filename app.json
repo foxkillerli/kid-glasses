@@ -2,7 +2,7 @@
   "package_id": "com.foxkiller.kidglasses",
   "edition": "202601",
   "name": "Grok Connector",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
